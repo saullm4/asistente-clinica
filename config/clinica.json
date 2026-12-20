@@ -1,0 +1,43 @@
+{
+  "nombre": "Clínica Dental Sonrisa Plena",
+  "asistente": "Sofía",
+  "tipo": "clínica dental",
+  "direccion": "Av. Insurgentes Sur 1234, consultorio 302, Col. Del Valle, CDMX",
+  "mapa": "https://maps.google.com/?q=Av.+Insurgentes+Sur+1234+CDMX",
+  "telefono_humano": "55 1234 5678",
+  "zona_horaria": "America/Mexico_City",
+  "horario": {
+    "lunes": ["09:00", "19:00"],
+    "martes": ["09:00", "19:00"],
+    "miercoles": ["09:00", "19:00"],
+    "jueves": ["09:00", "19:00"],
+    "viernes": ["09:00", "17:00"],
+    "sabado": ["09:00", "14:00"],
+    "domingo": null
+  },
+  "comida": ["14:00", "15:00"],
+  "dias_cerrados": ["2026-12-25", "2027-01-01"],
+  "intervalo_minutos": 30,
+  "dias_maximos_para_agendar": 30,
+  "doctores": [
+    { "nombre": "Dra. Mariana López", "especialidad": "Odontología general y estética" },
+    { "nombre": "Dr. Ricardo Peña", "especialidad": "Ortodoncia" }
+  ],
+  "servicios": [
+    { "nombre": "Consulta de valoración", "precio": 400, "duracion": 30, "nota": "Se descuenta si inicias tratamiento el mismo mes" },
+    { "nombre": "Limpieza dental", "precio": 800, "duracion": 45 },
+    { "nombre": "Resina (empaste)", "precio": 950, "duracion": 60, "nota": "Precio por pieza" },
+    { "nombre": "Blanqueamiento", "precio": 3500, "duracion": 90 },
+    { "nombre": "Extracción simple", "precio": 1200, "duracion": 45 },
+    { "nombre": "Valoración de ortodoncia", "precio": 500, "duracion": 30 },
+    { "nombre": "Urgencia dental", "precio": 600, "duracion": 30, "nota": "Se atiende el mismo día si hay espacio" }
+  ],
+  "formas_de_pago": "Efectivo, tarjeta de débito y crédito, transferencia. Meses sin intereses en tratamientos de más de $3,000.",
+  "preguntas_frecuentes": [
+    { "p": "¿Tienen estacionamiento?", "r": "Sí, el edificio tiene estacionamiento con costo de $20 la hora." },
+    { "p": "¿Aceptan seguros?", "r": "Damos factura para que la reembolses con tu aseguradora. No tenemos convenio directo." },
+    { "p": "¿Atienden niños?", "r": "Sí, a partir de 4 años." },
+    { "p": "¿Qué pasa si llego tarde?", "r": "Te esperamos hasta 15 minutos. Después hay que reagendar." }
+  ],
+  "politica_cancelacion": "Pedimos cancelar o reagendar con al menos 12 horas de anticipación."
+}

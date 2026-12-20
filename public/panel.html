@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Panel de la clínica</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#fff;--ink:#101418;--mute:#5b6470;--line:#e3e6ea;--acc:#ffd84a;--ok:#00a884}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif}
+header{background:var(--ink);color:#fff;padding:18px clamp(16px,4vw,40px);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+header h1{margin:0;font-size:22px}header small{color:#aab}
+main{max-width:1240px;margin:0 auto;padding:24px clamp(16px,4vw,40px);display:grid;gap:28px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.kpi{padding:16px;border:1px solid var(--line);border-radius:12px}
+.kpi b{display:block;font-size:36px;line-height:1.1}
+.kpi.hi{background:var(--acc);border-color:var(--acc)}
+.cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
+h2{font-size:20px;margin:0 0 12px}
+.cita{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.cita .h{font-weight:800;font-size:15px;width:92px}
+.cita small{color:var(--mute);display:block}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;background:#eef;white-space:nowrap}
+.tag.canc{background:#fde2e2}.tag.ok{background:#d9fdd3}
+button{font:inherit;font-size:14px;border:1px solid var(--ink);background:#fff;color:var(--ink);border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer}
+button.pri{background:var(--ink);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.acc{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.conv{border:1px solid var(--line);border-radius:12px;margin-bottom:12px;overflow:hidden}
+.conv summary{padding:12px 14px;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
+.msgs{background:#efeae2;padding:10px;display:flex;flex-direction:column;gap:5px;max-height:380px;overflow:auto}
+.b{max-width:85%;padding:6px 9px;border-radius:8px;font-size:14px;white-space:pre-wrap}
+.b.user{align-self:flex-start;background:#fff}.b.assistant{align-self:flex-end;background:#d9fdd3}
+.resp{display:flex;gap:6px;padding:8px;flex-wrap:wrap}.resp input{flex:1;font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px}
+.ev{font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)}.ev small{color:var(--mute)}
+#login{max-width:360px;margin:15vh auto;padding:24px;display:grid;gap:12px}
+#login input{font:inherit;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:8px}
+.vacio{color:var(--mute)}
+</style>
+</head>
+<body>
+<form id="login" hidden>
+  <h1 style="margin:0">Panel de la clínica</h1>
+  <label for="clave">Clave del panel</label>
+  <input id="clave" type="password" autocomplete="current-password">
+  <button class="pri">Entrar</button>
+</form>
+<div id="app" hidden>
+<header><div><h1 id="titulo">Panel</h1><small id="sub"></small></div><div class="acc"><a href="/simulador.html" target="_blank"><button>Abrir simulador</button></a><button id="salir">Salir</button></div></header>
+<main>
+  <section class="kpis" id="kpis"></section>
+  <div class="cols">
+    <section><h2>Agenda</h2><div id="citas"></div></section>
+    <section><h2>Conversaciones</h2><div id="convs"></div><h2 style="margin-top:24px">Actividad</h2><div id="eventos"></div></section>
+  </div>
+</main>
+</div>
+<script>
+{
+  const $ = (i) => document.getElementById(i);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  let clave = localStorage.getItem("panel-clave") || "";
+  const abiertos = new Set();
+  async function api(ruta, cuerpo) {
+    const r = await fetch("/api/panel" + ruta, { method: cuerpo ? "POST" : "GET", headers: { "x-clave": clave, "Content-Type": "application/json" }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+    if (r.status === 401) { mostrarLogin(); throw new Error("401"); }
+    return r.json();
+  }
+  function mostrarLogin() { $("app").hidden = true; $("login").hidden = false; }
+  $("login").addEventListener("submit", (e) => { e.preventDefault(); clave = $("clave").value; localStorage.setItem("panel-clave", clave); cargar(); });
+  $("salir").addEventListener("click", () => { localStorage.removeItem("panel-clave"); clave = ""; mostrarLogin(); });
+
+  function pintar(d) {
+    $("login").hidden = true; $("app").hidden = false;
+    $("titulo").textContent = d.clinica.nombre;
+    $("sub").textContent = `Asistente: ${d.clinica.asistente} · WhatsApp ${d.whatsapp ? "conectado" : "sin conectar (modo simulador)"}`;
+    const activas = d.citas.filter((c) => c.estado === "confirmada");
+    const futuras = activas.filter((c) => new Date(c.inicioUTC) > new Date());
+    const deHoy = activas.filter((c) => c.fecha === d.hoy);
+    const recs = d.citas.reduce((n, c) => n + Object.values(c.recordatorios || {}).filter((v) => v !== "omitido").length, 0);
+    const kp = [["Citas hoy", deHoy.length, 1], ["Próximas citas", futuras.length], ["Conversaciones", d.conversaciones.length], ["Recordatorios enviados", recs]];
+    $("kpis").innerHTML = kp.map(([l, v, hi]) => `<div class="kpi ${hi ? "hi" : ""}"><b>${v}</b>${l}</div>`).join("");
+    const lista = d.citas.filter((c) => c.estado !== "confirmada" || new Date(c.inicioUTC) > Date.now() - 864e5);
+    $("citas").innerHTML = lista.length ? lista.map((c) => `
+      <div class="cita">
+        <div class="h">${esc(c.cuando.split(" · ")[1])}<small>${esc(c.cuando.split(" · ")[0])}</small></div>
+        <div><b>${esc(c.nombre)}</b> <span class="tag ${c.estado === "cancelada" ? "canc" : "ok"}">${esc(c.estado)}</span><small>${esc(c.servicio)} · $${Number(c.precio).toLocaleString("es-MX")} · folio ${esc(c.id)}${c.notas ? " · " + esc(c.notas) : ""}</small><small>${esc(c.telefono.startsWith("sim-") ? "simulador" : "+" + c.telefono)}</small></div>
+        <div class="acc">${c.estado === "confirmada" ? `<button data-rec="${esc(c.id)}">Enviar recordatorio</button><button data-can="${esc(c.id)}">Cancelar</button>` : ""}</div>
+      </div>`).join("") : `<p class="vacio">Aún no hay citas. Abre el simulador y agenda una.</p>`;
+    $("convs").innerHTML = d.conversaciones.length ? d.conversaciones.map((c) => `
+      <details class="conv" data-tel="${esc(c.telefono)}" ${abiertos.has(c.telefono) ? "open" : ""}>
+        <summary><span><b>${esc(c.nombre || (c.telefono.startsWith("sim-") ? "Simulador" : "+" + c.telefono))}</b> <small>${esc(c.mensajes.at(-1)?.content.slice(0, 40) || "")}</small></span><span class="tag ${c.pausado ? "canc" : "ok"}">${c.pausado ? "atiende humano" : "bot activo"}</span></summary>
+        <div class="msgs">${c.mensajes.map((m) => `<div class="b ${m.role}">${esc(m.content)}</div>`).join("")}</div>
+        <div class="resp"><input placeholder="Responder como personal…" aria-label="Respuesta"><button class="pri" data-env="${esc(c.telefono)}">Enviar</button><button data-pau="${esc(c.telefono)}" data-v="${c.pausado ? "" : "1"}">${c.pausado ? "Reactivar bot" : "Tomar conversación"}</button></div>
+      </details>`).join("") : `<p class="vacio">Sin conversaciones todavía.</p>`;
+    $("eventos").innerHTML = d.eventos.slice(0, 15).map((e) => `<div class="ev">${esc(e.detalle)}<br><small>${esc(e.tipo.replaceAll("_", " "))} · ${new Date(e.ts).toLocaleString("es-MX")}</small></div>`).join("") || `<p class="vacio">Sin actividad.</p>`;
+    document.querySelectorAll(".msgs").forEach((m) => (m.scrollTop = m.scrollHeight));
+  }
+  async function cargar() {
+    if (document.activeElement?.closest?.(".resp")) return; // no repintar mientras escribes
+    try { pintar(await api("/estado")); } catch {}
+  }
+  document.addEventListener("toggle", (e) => { const t = e.target.dataset?.tel; if (t) e.target.open ? abiertos.add(t) : abiertos.delete(t); }, true);
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.rec) { b.disabled = true; const r = await api(`/recordatorio/${b.dataset.rec}`, {}); b.textContent = r.ok ? "Enviado ✓" : "Error"; if (!r.ok) b.title = r.error; setTimeout(cargar, 1200); }
+    if (b.dataset.can) { b.disabled = true; await api(`/cita/${b.dataset.can}/cancelar`, {}); cargar(); }
+    if (b.dataset.pau) { await api(`/conversacion/${b.dataset.pau}/pausa`, { pausado: !!b.dataset.v }); cargar(); }
+    if (b.dataset.env) { const inp = b.parentElement.querySelector("input"); if (!inp.value.trim()) return; b.disabled = true; await api(`/conversacion/${b.dataset.env}/responder`, { texto: inp.value }); inp.value = ""; inp.blur(); b.disabled = false; cargar(); }
+  });
+  if (clave) cargar(); else mostrarLogin();
+  setInterval(cargar, 5000);
+}
+</script>
+</body>
+</html>

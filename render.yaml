@@ -1,0 +1,33 @@
+# Despliegue en Render con un clic (New > Blueprint).
+# Las variables con sync: false te las pide Render al crear el servicio: ahí pegas tus claves.
+services:
+  - type: web
+    name: asistente-clinica
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /salud
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: CLAUDE_MODEL
+        value: claude-opus-5-5
+      - key: CLAUDE_EFFORT
+        value: low
+      - key: WA_TOKEN
+        sync: false
+      - key: WA_PHONE_NUMBER_ID
+        sync: false
+      - key: WA_APP_SECRET
+        sync: false
+      - key: WA_VERIFY_TOKEN
+        generateValue: true
+      - key: WA_API_VERSION
+        value: v23.0
+      - key: RECORDATORIOS_MINUTOS
+        value: "1440,120"
+      - key: PANEL_CLAVE
+        generateValue: true
