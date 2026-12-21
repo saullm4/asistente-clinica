@@ -24,15 +24,25 @@ async function llamar(cuerpo) {
   return data;
 }
 
+// México: WhatsApp manda los números como 521XXXXXXXXXX, pero para enviar hay que usar
+// 52XXXXXXXXXX (sin el 1). Si no, Meta responde "número no permitido" (error 131030).
+// Argentina tiene el mismo caso con 549.
+export function normalizarNumero(n) {
+  const d = String(n).replace(/\D/g, "");
+  if (d.startsWith("521") && d.length === 13) return "52" + d.slice(3);
+  if (d.startsWith("549") && d.length === 13) return "54" + d.slice(3);
+  return d;
+}
+
 // WhatsApp usa *negritas* igual que nuestro texto, así que se manda tal cual.
 export function enviarTexto(para, texto) {
-  return llamar({ recipient_type: "individual", to: para, type: "text", text: { preview_url: false, body: texto.slice(0, 4096) } });
+  return llamar({ recipient_type: "individual", to: normalizarNumero(para), type: "text", text: { preview_url: false, body: texto.slice(0, 4096) } });
 }
 
 // Plantilla aprobada por Meta (obligatoria para escribirle a alguien que no ha escrito en 24 h).
 export function enviarPlantilla(para, nombre, idioma, parametros = []) {
   return llamar({
-    to: para,
+    to: normalizarNumero(para),
     type: "template",
     template: {
       name: nombre,
