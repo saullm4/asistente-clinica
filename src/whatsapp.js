@@ -18,8 +18,11 @@ async function llamar(cuerpo) {
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
+    console.error("[whatsapp] respuesta de Meta:", JSON.stringify(data?.error ?? data));
     const msg = data?.error?.message || r.statusText;
-    throw new Error(`WhatsApp ${r.status}: ${msg}`);
+    const err = new Error(`WhatsApp ${r.status}: ${msg}`);
+    err.codigo = data?.error?.code;
+    throw err;
   }
   return data;
 }
@@ -35,14 +38,30 @@ export function normalizarNumero(n) {
 }
 
 // WhatsApp usa *negritas* igual que nuestro texto, así que se manda tal cual.
+// Si Meta rechaza el número con 131030 ("no permitido"), se reintenta con el otro formato
+// (con o sin el 1 de México/Argentina), porque según la cuenta Meta acepta uno u otro.
+async function conRespaldo(para, enviar) {
+  const a = normalizarNumero(para);
+  const b = String(para).replace(/\D/g, "");
+  try {
+    return await enviar(a);
+  } catch (e) {
+    if (e.codigo !== 131030 || a === b) throw e;
+    console.warn(`[whatsapp] ${a} no permitido, reintentando como ${b}`);
+    return enviar(b);
+  }
+}
+
 export function enviarTexto(para, texto) {
-  return llamar({ recipient_type: "individual", to: normalizarNumero(para), type: "text", text: { preview_url: false, body: texto.slice(0, 4096) } });
+  return conRespaldo(para, (to) =>
+    llamar({ recipient_type: "individual", to, type: "text", text: { preview_url: false, body: texto.slice(0, 4096) } }),
+  );
 }
 
 // Plantilla aprobada por Meta (obligatoria para escribirle a alguien que no ha escrito en 24 h).
 export function enviarPlantilla(para, nombre, idioma, parametros = []) {
-  return llamar({
-    to: normalizarNumero(para),
+  return conRespaldo(para, (to) => llamar({
+    to,
     type: "template",
     template: {
       name: nombre,
@@ -51,7 +70,7 @@ export function enviarPlantilla(para, nombre, idioma, parametros = []) {
         ? { components: [{ type: "body", parameters: parametros.map((t) => ({ type: "text", text: String(t) })) }] }
         : {}),
     },
-  });
+  }));
 }
 
 // Palomitas azules + "escribiendo..." mientras la IA piensa.
