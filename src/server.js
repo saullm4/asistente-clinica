@@ -55,6 +55,13 @@ app.get("/webhook", (req, res) => {
 app.post("/webhook", (req, res) => {
   if (!wa.firmaValida(req.rawBody, req.get("x-hub-signature-256"))) return res.sendStatus(401);
   res.sendStatus(200);
+  for (const e of wa.estadosEntrega(req.body)) {
+    if (e.errores.length) {
+      const detalle = e.errores.map((x) => `${x.code} ${x.title}${x.error_data?.details ? " · " + x.error_data.details : ""}`).join(" | ");
+      console.error(`[entrega] ${e.para} ${e.estado}: ${detalle}`);
+      db.registrarEvento("error", `WhatsApp no entregó a ${e.para}: ${detalle}`);
+    } else console.log(`[entrega] ${e.para} ${e.estado}`);
+  }
   for (const m of wa.mensajesEntrantes(req.body)) {
     if (vistos.has(m.id)) continue; // Meta a veces reintenta el mismo mensaje
     vistos.add(m.id);

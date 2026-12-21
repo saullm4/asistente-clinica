@@ -112,3 +112,17 @@ export function mensajesEntrantes(payload) {
   }
   return out;
 }
+
+// Estados de entrega que Meta avisa por el webhook (sent, delivered, read, failed).
+// Los dejamos en el log para poder ver por qué un mensaje no llegó.
+export function estadosEntrega(payload) {
+  const out = [];
+  for (const entry of payload?.entry ?? []) {
+    for (const change of entry.changes ?? []) {
+      for (const s of change.value?.statuses ?? []) {
+        out.push({ estado: s.status, para: s.recipient_id, errores: s.errors ?? [] });
+      }
+    }
+  }
+  return out;
+}
