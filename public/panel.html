@@ -9,6 +9,7 @@
 <style>
 :root{--bg:#fff;--ink:#101418;--mute:#5b6470;--line:#e3e6ea;--acc:#ffd84a;--ok:#00a884}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif}
 header{background:var(--ink);color:#fff;padding:18px clamp(16px,4vw,40px);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
 header h1{margin:0;font-size:22px}header small{color:#aab}
@@ -49,7 +50,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   <button class="pri">Entrar</button>
 </form>
 <div id="app" hidden>
-<header><div><h1 id="titulo">Panel</h1><small id="sub"></small></div><div class="acc"><a href="/simulador.html" target="_blank"><button>Abrir simulador</button></a><button id="salir">Salir</button></div></header>
+<header><div><h1 id="titulo">Panel</h1><small id="sub"></small></div><div class="acc"><a href="/chat" target="_blank"><button>Chat para pacientes</button></a><a href="/qr" target="_blank"><button>Código QR</button></a><a href="/simulador.html" target="_blank"><button>Abrir simulador</button></a><button id="salir">Salir</button></div></header>
 <main>
   <section class="kpis" id="kpis"></section>
   <div class="cols">
@@ -64,6 +65,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   let clave = localStorage.getItem("panel-clave") || "";
   const abiertos = new Set();
+  const CANAL = { meta: "WhatsApp", twilio: "WhatsApp (Twilio)", web: "Chat web", simulador: "Simulador" };
   async function api(ruta, cuerpo) {
     const r = await fetch("/api/panel" + ruta, { method: cuerpo ? "POST" : "GET", headers: { "x-clave": clave, "Content-Type": "application/json" }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
     if (r.status === 401) { mostrarLogin(); throw new Error("401"); }
@@ -76,7 +78,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   function pintar(d) {
     $("login").hidden = true; $("app").hidden = false;
     $("titulo").textContent = d.clinica.nombre;
-    $("sub").textContent = `Asistente: ${d.clinica.asistente} · WhatsApp ${d.whatsapp ? "conectado" : "sin conectar (modo simulador)"}`;
+    $("sub").textContent = `Asistente: ${d.clinica.asistente} · WhatsApp ${d.whatsapp ? "conectado" : "sin conectar"} · ${d.twilio ? "Twilio conectado · " : ""}Chat web activo`;
     const activas = d.citas.filter((c) => c.estado === "confirmada");
     const futuras = activas.filter((c) => new Date(c.inicioUTC) > new Date());
     const deHoy = activas.filter((c) => c.fecha === d.hoy);
@@ -87,12 +89,12 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
     $("citas").innerHTML = lista.length ? lista.map((c) => `
       <div class="cita">
         <div class="h">${esc(c.cuando.split(" · ")[1])}<small>${esc(c.cuando.split(" · ")[0])}</small></div>
-        <div><b>${esc(c.nombre)}</b> <span class="tag ${c.estado === "cancelada" ? "canc" : "ok"}">${esc(c.estado)}</span><small>${esc(c.servicio)} · $${Number(c.precio).toLocaleString("es-MX")} · folio ${esc(c.id)}${c.notas ? " · " + esc(c.notas) : ""}</small><small>${esc(c.telefono.startsWith("sim-") ? "simulador" : "+" + c.telefono)}</small></div>
+        <div><b>${esc(c.nombre)}</b> <span class="tag ${c.estado === "cancelada" ? "canc" : "ok"}">${esc(c.estado)}</span><small>${esc(c.servicio)} · $${Number(c.precio).toLocaleString("es-MX")} · folio ${esc(c.id)}${c.notas ? " · " + esc(c.notas) : ""}</small><small>${esc(CANAL[c.canal])}${/^\d/.test(c.telefono) ? " +" + esc(c.telefono) : c.contacto ? " · tel. " + esc(c.contacto) : ""}</small></div>
         <div class="acc">${c.estado === "confirmada" ? `<button data-rec="${esc(c.id)}">Enviar recordatorio</button><button data-can="${esc(c.id)}">Cancelar</button>` : ""}</div>
       </div>`).join("") : `<p class="vacio">Aún no hay citas. Abre el simulador y agenda una.</p>`;
     $("convs").innerHTML = d.conversaciones.length ? d.conversaciones.map((c) => `
       <details class="conv" data-tel="${esc(c.telefono)}" ${abiertos.has(c.telefono) ? "open" : ""}>
-        <summary><span><b>${esc(c.nombre || (c.telefono.startsWith("sim-") ? "Simulador" : "+" + c.telefono))}</b> <small>${esc(c.mensajes.at(-1)?.content.slice(0, 40) || "")}</small></span><span class="tag ${c.pausado ? "canc" : "ok"}">${c.pausado ? "atiende humano" : "bot activo"}</span></summary>
+        <summary><span><b>${esc(c.nombre || (/^\d/.test(c.telefono) ? "+" + c.telefono : CANAL[c.canal]))}</b> <small>${/^\d/.test(c.telefono) || c.nombre ? esc(CANAL[c.canal]) + " · " : ""}</small> <small>${esc(c.mensajes.at(-1)?.content.slice(0, 40) || "")}</small></span><span class="tag ${c.pausado ? "canc" : "ok"}">${c.pausado ? "atiende humano" : "bot activo"}</span></summary>
         <div class="msgs">${c.mensajes.map((m) => `<div class="b ${m.role}">${esc(m.content)}</div>`).join("")}</div>
         <div class="resp"><input placeholder="Responder como personal…" aria-label="Respuesta"><button class="pri" data-env="${esc(c.telefono)}">Enviar</button><button data-pau="${esc(c.telefono)}" data-v="${c.pausado ? "" : "1"}">${c.pausado ? "Reactivar bot" : "Tomar conversación"}</button></div>
       </details>`).join("") : `<p class="vacio">Sin conversaciones todavía.</p>`;

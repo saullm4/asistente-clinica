@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<title>{{NOMBRE}} · Agenda tu cita</title>
+<meta name="description" content="Pregunta precios y horarios, y agenda tu cita por chat a cualquier hora.">
+<meta property="og:title" content="{{NOMBRE}}">
+<meta property="og:description" content="Pregunta precios y horarios, y agenda tu cita por chat a cualquier hora.">
+<meta property="og:url" content="{{URL}}">
+<meta name="theme-color" content="{{COLOR}}">
+<style>
+:root{--marca:{{COLOR}};--sobre:{{COLOR_TEXTO}};--tinta:#1b2126;--suave:#5c666f;--linea:#dfe4e7;--fondo:#f3f5f6}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--fondo);color:var(--tinta);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--marca);color:var(--sobre)}
+.fila{width:100%;max-width:720px;margin:0 auto;padding-inline:16px}
+header .fila{display:flex;align-items:center;gap:12px;padding-block:12px}
+.logo{flex:none;width:42px;height:42px;border-radius:10px;background:var(--sobre);color:var(--marca);display:grid;place-items:center;font-weight:700;font-size:20px}
+header h1{margin:0;font-size:17px;line-height:1.25}
+header p{margin:0;font-size:14px}
+header .txt{flex:1}
+header a{flex:none;color:inherit;border:1px solid;border-radius:8px;padding:10px 14px;font-size:15px;text-decoration:none}
+main{flex:1;overflow-y:auto}
+#chat{padding-block:20px;display:flex;flex-direction:column;gap:8px}
+.m{max-width:84%;padding:9px 13px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.m a{color:inherit}
+.user{align-self:flex-end;background:var(--marca);color:var(--sobre);border-bottom-right-radius:4px}
+.assistant{align-self:flex-start;background:#fff;border:1px solid var(--linea);border-bottom-left-radius:4px}
+.aviso{align-self:center;text-align:center;color:var(--suave);font-size:14px;padding:4px 12px}
+#atajos{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+#atajos button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border:1px solid var(--marca);border-radius:10px;background:#fff;color:var(--tinta);cursor:pointer}
+footer{background:#fff;border-top:1px solid var(--linea);padding-bottom:env(safe-area-inset-bottom)}
+form{display:flex;gap:8px;padding-block:10px 6px}
+input{flex:1;font:inherit;padding:11px 14px;border:1px solid #87929b;border-radius:10px;background:#fff;color:inherit}
+form button{font:inherit;font-weight:600;min-height:46px;padding:0 18px;border:0;border-radius:10px;background:var(--marca);color:var(--sobre);cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--tinta);outline-offset:2px}
+.legal{margin:0 auto;padding-bottom:9px;font-size:13px;color:var(--suave)}
+.legal a{color:inherit}
+</style>
+</head>
+<body>
+<header><div class="fila">
+  <div class="logo" aria-hidden="true">{{INICIAL}}</div>
+  <div class="txt"><h1>{{NOMBRE}}</h1><p>{{ASISTENTE}}, asistente virtual</p></div>
+  <a href="tel:{{TEL_LINK}}" aria-label="Llamar a la clínica al {{TELEFONO}}">Llamar</a>
+</div></header>
+<main id="scroll"><div class="fila" id="chat" role="log" aria-live="polite"></div></main>
+<footer>
+  <form class="fila" id="f"><input id="t" placeholder="Escribe tu mensaje" aria-label="Tu mensaje" autocomplete="off" maxlength="2000"><button id="enviar">Enviar</button></form>
+  <p class="fila legal">Responde una inteligencia artificial y no da diagnósticos. <a href="/privacidad.html" target="_blank">Aviso de privacidad</a></p>
+</footer>
+<template id="saludo">Hola, soy {{ASISTENTE}}, de {{NOMBRE}}. Puedo darte precios y horarios, o agendar tu cita. ¿Qué necesitas?</template>
+<script>
+{
+  const $ = (i) => document.getElementById(i);
+  const chat = $("chat"), t = $("t");
+  let sesion;
+  // Clave privada de esta conversación: larga y al azar para que nadie pueda adivinarla.
+  const nueva = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  try { sesion = localStorage.getItem("chat-sesion"); if (!sesion) localStorage.setItem("chat-sesion", (sesion = nueva())); } catch { sesion ||= nueva(); }
+  let mensajes = [], pausado = false, ocupado = false, error = "", firma = null;
+
+  const formato = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+    .replace(/https?:\/\/[^\s<]+[^\s<.,;:)*]/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`)
+    .replace(/\*([^*\n]+)\*/g, "<b>$1</b>");
+  function nodo(clase, texto) {
+    const d = document.createElement("div");
+    d.className = clase; d.innerHTML = formato(texto); chat.append(d);
+  }
+  function pintar() {
+    const f = JSON.stringify([mensajes.length, mensajes.at(-1)?.ts, pausado, ocupado, error]);
+    if (f === firma) return;
+    firma = f;
+    chat.replaceChildren();
+    nodo("m assistant", $("saludo").innerHTML ? $("saludo").content.textContent : "");
+    for (const m of mensajes) nodo("m " + m.role, m.content);
+    if (ocupado) nodo("aviso", "Escribiendo…");
+    else if (error) nodo("aviso", error);
+    else if (pausado) nodo("aviso", "Avisamos al personal de la clínica. Te contestarán en este mismo chat.");
+    if (!mensajes.length && !ocupado) {
+      const a = document.createElement("div"); a.id = "atajos";
+      for (const x of ["Quiero agendar una cita", "¿Qué precios tienen?", "¿Dónde están y qué horario tienen?"]) {
+        const b = document.createElement("button"); b.type = "button"; b.textContent = x; b.onclick = () => enviar(x); a.append(b);
+      }
+      chat.append(a);
+    }
+    $("enviar").disabled = ocupado;
+    $("scroll").scrollTop = $("scroll").scrollHeight;
+  }
+  async function leer() {
+    if (ocupado) return;
+    try {
+      const r = await fetch("/api/chat", { headers: { "x-sesion": sesion } });
+      if (!r.ok || ocupado) return;
+      const d = await r.json();
+      if (ocupado) return;
+      mensajes = d.mensajes; pausado = d.pausado; pintar();
+    } catch {}
+  }
+  async function enviar(texto) {
+    if (ocupado || !texto) return;
+    ocupado = true; error = "";
+    mensajes = [...mensajes, { role: "user", content: texto, ts: Date.now() }];
+    pintar();
+    try {
+      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json", "x-sesion": sesion }, body: JSON.stringify({ texto }) });
+      const d = await r.json();
+      if (!r.ok) error = d.error; else { mensajes = d.mensajes; pausado = d.pausado; }
+    } catch { error = "No hay conexión. Revisa tu internet y vuelve a intentarlo."; }
+    ocupado = false; pintar();
+  }
+  $("f").addEventListener("submit", (e) => { e.preventDefault(); const x = t.value.trim(); if (ocupado || !x) return; t.value = ""; enviar(x); });
+  pintar(); leer();
+  // Trae las respuestas que escriba el personal desde el panel.
+  setInterval(() => { if (!document.hidden && mensajes.length) leer(); }, 6000);
+}
+</script>
+</body>
+</html>

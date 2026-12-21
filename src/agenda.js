@@ -115,7 +115,7 @@ export function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId } = {
 }
 
 // ---------- Acciones ----------
-export function agendar({ telefono, nombre, servicio, fecha, hora, notas }) {
+export function agendar({ telefono, nombre, servicio, fecha, hora, notas, contacto }) {
   const s = buscarServicio(servicio);
   if (!s) return { error: `No existe el servicio "${servicio}". Servicios: ${clinica.servicios.map((x) => x.nombre).join(", ")}` };
   const disp = horariosDisponibles(fecha, s.nombre);
@@ -123,7 +123,7 @@ export function agendar({ telefono, nombre, servicio, fecha, hora, notas }) {
   if (!disp.horarios.includes(hora))
     return { error: `Las ${hora} ya no está disponible el ${fecha}.`, horarios_disponibles: disp.horarios.slice(0, 12) };
   const cita = db.agregarCita({
-    id: db.nuevoId(), telefono, nombre, servicio: s.nombre, precio: s.precio, duracion: s.duracion,
+    id: db.nuevoId(), telefono, contacto: contacto || "", nombre, servicio: s.nombre, precio: s.precio, duracion: s.duracion,
     fecha, hora, notas: notas || "", estado: "confirmada",
     inicioUTC: aUTC(fecha, hora).toISOString(), creada: new Date().toISOString(), recordatorios: {},
   });

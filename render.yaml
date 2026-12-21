@@ -27,6 +27,11 @@ services:
         generateValue: true
       - key: WA_API_VERSION
         value: v23.0
+      # Respaldo opcional por Twilio: déjalas vacías si no lo usas.
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
       - key: RECORDATORIOS_MINUTOS
         value: "1440,120"
       - key: PANEL_CLAVE

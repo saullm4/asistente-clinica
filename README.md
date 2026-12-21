@@ -14,11 +14,12 @@ npm start
 ```
 
 - Simulador (chat como paciente): http://localhost:3000/simulador.html
+- Chat para pacientes: http://localhost:3000/chat (y su QR para imprimir en http://localhost:3000/qr)
 - Panel de la clínica: http://localhost:3000/panel.html (clave en `PANEL_CLAVE`, por defecto `demo123`)
 
 ## Adaptarlo a una clínica nueva
 
-Todo lo del negocio está en `config/clinica.json`: nombre, dirección, horario, hora de comida, días cerrados, doctores, servicios con precio y duración, formas de pago, preguntas frecuentes y política de cancelación. Copia el proyecto, edita ese archivo y listo.
+Todo lo del negocio está en `config/clinica.json`: nombre, colores (`marca`), dirección, horario, hora de comida, días cerrados, doctores, servicios con precio y duración, formas de pago, preguntas frecuentes y política de cancelación. Copia el proyecto, edita ese archivo y listo.
 
 ## Conectar WhatsApp
 
@@ -27,6 +28,18 @@ Todo lo del negocio está en `config/clinica.json`: nombre, dirección, horario,
 3. Publica el servidor en internet (Render, Railway o un túnel) y en Meta configura el webhook: URL `https://TU-DOMINIO/webhook`, token de verificación = `WA_VERIFY_TOKEN`, y suscríbete al campo `messages`.
 
 La guía completa paso a paso está en el documento que acompaña este proyecto.
+
+## Si WhatsApp de Meta falla
+
+**Chat web.** Siempre está activo en `https://TU-DOMINIO/chat` y no depende de Meta. Comparte ese link o imprime `https://TU-DOMINIO/qr`. Pide el teléfono del paciente al agendar. No manda recordatorios al celular: cuando toca uno, aparece en la actividad del panel para que el personal llame.
+
+**WhatsApp por Twilio (sandbox).** Sirve para pruebas y demostraciones, no para pacientes reales: cada persona tiene que mandar antes `join <código>` al número de Twilio y repetirlo cada 3 días. Además, la cuenta gratuita de prueba de Twilio solo deja enviar plantillas predefinidas, así que para que el bot conteste con texto libre hay que pasarla a cuenta de pago.
+
+1. En Twilio, abre https://www.twilio.com/console/sms/whatsapp/sandbox y une tu celular con el mensaje `join`.
+2. En *Sandbox settings*, campo *When a message comes in*, pon `https://TU-DOMINIO/webhook/twilio` con método POST.
+3. En el servidor, pon `TWILIO_ACCOUNT_SID` y `TWILIO_AUTH_TOKEN` (están en la página principal de la consola de Twilio).
+
+Meta y Twilio pueden estar activos a la vez: a cada paciente se le contesta por donde escribió.
 
 ## Archivos
 
@@ -37,6 +50,10 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 | `src/agenda.js` | Horarios disponibles, agendar, cancelar, reagendar |
 | `src/recordatorios.js` | Revisa cada minuto y manda recordatorios |
 | `src/whatsapp.js` | Envío de mensajes por WhatsApp Cloud API |
+| `src/twilio.js` | Envío y webhook de WhatsApp por Twilio (opcional) |
+| `src/canales.js` | Decide por dónde contestar a cada paciente |
+| `src/web.js` y `vistas/` | Chat para pacientes y cartel con QR |
+| `src/limites.js` | Topes de mensajes del chat web |
 | `src/db.js` | Guarda citas y conversaciones en `data/db.json` |
 | `config/clinica.json` | Datos del negocio |
 

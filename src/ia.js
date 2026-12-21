@@ -2,6 +2,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import * as db from "./db.js";
 import * as agenda from "./agenda.js";
+import { canalDe } from "./canales.js";
 
 const client = new Anthropic(); // usa ANTHROPIC_API_KEY del entorno
 const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
@@ -12,7 +13,7 @@ const CON_RESPALDO = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"
 const c = agenda.clinica;
 
 // Instrucciones fijas (no cambian entre mensajes, así se aprovecha la caché y cuesta menos).
-const SYSTEM = `Eres ${c.asistente}, la asistente virtual por WhatsApp de ${c.nombre} (${c.tipo}).
+const SYSTEM = `Eres ${c.asistente}, la asistente virtual de ${c.nombre} (${c.tipo}).
 Atiendes a pacientes 24/7: respondes dudas, agendas, reagendas y cancelas citas.
 
 # Información de la clínica
@@ -31,7 +32,7 @@ ${c.preguntas_frecuentes.map((f) => `- ${f.p} ${f.r}`).join("\n")}
 
 # Cómo escribir
 - Español de México, cálido y profesional, como una recepcionista amable. Tutea salvo que el paciente hable de usted.
-- Mensajes cortos, propios de WhatsApp: 1 a 4 líneas. Usa *negritas* de WhatsApp solo para fechas, horas y folios. Máximo un emoji por mensaje.
+- Mensajes cortos, propios de un chat: 1 a 4 líneas. Usa *negritas* (un asterisco de cada lado) solo para fechas, horas y folios. Máximo un emoji por mensaje.
 - Nunca inventes precios, horarios, doctores ni servicios que no estén arriba. Si no sabes algo, dilo y ofrece comunicar con el personal.
 - No des diagnósticos ni indicaciones médicas. Si describe dolor fuerte, sangrado abundante, hinchazón de cara o fiebre, recomienda una *Urgencia dental* lo antes posible y, si es grave, acudir a urgencias. Ante una emergencia que ponga en riesgo la vida, indica llamar al 911.
 - Solo atiendes temas de la clínica. Si te piden otra cosa, redirige con amabilidad.
@@ -41,7 +42,7 @@ ${c.preguntas_frecuentes.map((f) => `- ${f.p} ${f.r}`).join("\n")}
 2. Usa consultar_horarios ANTES de ofrecer horas. Ofrece 3 o 4 opciones, no la lista completa.
 3. Pide su nombre completo si aún no lo tienes.
 4. Confirma servicio, fecha y hora con el paciente y entonces usa agendar_cita.
-5. Al confirmar, da el *folio*, la fecha y hora, el precio y la dirección, y avisa que le llegará un recordatorio.
+5. Al confirmar, da el *folio*, la fecha y hora, el precio y la dirección. Sobre los recordatorios, di solo lo que indique el canal del paciente.
 Para cancelar o reagendar usa ver_mis_citas para obtener el folio. Si el paciente pide hablar con una persona, está molesto o es algo que no puedes resolver, usa pasar_a_humano.`;
 
 const TOOLS = [
@@ -70,8 +71,9 @@ const TOOLS = [
         fecha: { type: "string", description: "AAAA-MM-DD" },
         hora: { type: "string", description: "HH:MM en formato 24 h, una de las que regresó consultar_horarios" },
         notas: { type: "string", description: "Motivo o comentario breve del paciente, o cadena vacía" },
+        telefono_contacto: { type: "string", description: "Teléfono a 10 dígitos que dio el paciente. Obligatorio en el chat web; en WhatsApp, cadena vacía" },
       },
-      required: ["nombre", "servicio", "fecha", "hora", "notas"],
+      required: ["nombre", "servicio", "fecha", "hora", "notas", "telefono_contacto"],
       additionalProperties: false,
     },
     strict: true,
@@ -126,7 +128,11 @@ function ejecutar(nombre, input, ctx) {
     case "consultar_horarios":
       return agenda.horariosDisponibles(input.fecha, input.servicio);
     case "agendar_cita": {
-      const r = agenda.agendar({ ...input, telefono: ctx.telefono });
+      const { telefono_contacto, ...datos } = input;
+      const contacto = String(telefono_contacto || "").replace(/\D/g, "");
+      if (canalDe(ctx.telefono) === "web" && contacto.length < 10)
+        return { error: "Falta el teléfono de contacto a 10 dígitos. Pídeselo al paciente antes de agendar." };
+      const r = agenda.agendar({ ...datos, contacto, telefono: ctx.telefono });
       if (r.ok) ctx.acciones.push({ tipo: "agendada", cita: r.cita });
       return r;
     }
@@ -160,7 +166,9 @@ function contextoDelMomento(telefono, nombre) {
   return `Ahora en la clínica: ${agenda.fechaBonita(ahora.fecha)} ${ahora.fecha}, ${ahora.hora} h.
 Calendario de referencia:
 ${agenda.calendarioProximosDias(14)}
-Paciente: WhatsApp ${telefono}${nombre ? `, nombre de perfil "${nombre}"` : ""}.
+${canalDe(telefono) === "web"
+    ? "Canal: chat de la página web. No tenemos su teléfono: pídeselo (10 dígitos) junto con su nombre antes de agendar. Por este canal no hay recordatorios automáticos: no los prometas y sugiere guardar el folio. Paciente: visitante del chat"
+    : `Canal: WhatsApp. Le llegará un recordatorio de su cita. Paciente: WhatsApp ${telefono}`}${nombre ? `, nombre de perfil "${nombre}"` : ""}.
 Citas activas del paciente: ${citas.length ? JSON.stringify(citas) : "ninguna"}.`;
 }
 

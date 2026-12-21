@@ -2,6 +2,7 @@
   "nombre": "Clínica Dental Sonrisa Plena",
   "asistente": "Sofía",
   "tipo": "clínica dental",
+  "marca": { "color": "#0f766e", "color_texto": "#ffffff" },
   "direccion": "Av. Insurgentes Sur 1234, consultorio 302, Col. Del Valle, CDMX",
   "mapa": "https://maps.google.com/?q=Av.+Insurgentes+Sur+1234+CDMX",
   "telefono_humano": "55 1234 5678",

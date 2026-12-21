@@ -2,6 +2,7 @@
 import * as db from "./db.js";
 import * as agenda from "./agenda.js";
 import * as wa from "./whatsapp.js";
+import { canalDe, enviarTexto } from "./canales.js";
 
 // Minutos antes de la cita en que se manda cada recordatorio. Por defecto 24 h y 2 h.
 const AVISOS = (process.env.RECORDATORIOS_MINUTOS || "1440,120").split(",").map((n) => Number(n.trim())).filter(Boolean);
@@ -23,12 +24,18 @@ export async function enviarRecordatorio(cita, minutos, { forzar = false } = {})
   const texto = textoRecordatorio(cita, minutos);
   const conv = db.conversacion(cita.telefono);
   const dentroDeVentana = conv?.ultimoMensajePaciente && Date.now() - new Date(conv.ultimoMensajePaciente).getTime() < VENTANA_MS;
+  const canal = canalDe(cita.telefono);
   let via = "texto";
   try {
-    if (cita.telefono.startsWith("sim-")) {
+    if (canal === "simulador") {
       via = "simulador";
+    } else if (canal === "web") {
+      // El paciente solo lo ve si vuelve a abrir el chat, así que se le pide al personal que llame.
+      via = `solo en el chat web, llámale al ${cita.contacto}`;
     } else if (dentroDeVentana || (forzar && !PLANTILLA)) {
-      await wa.enviarTexto(cita.telefono, texto);
+      await enviarTexto(cita.telefono, texto);
+    } else if (canal === "twilio") {
+      throw new Error("El paciente no ha escrito en 24 h y por Twilio no se le puede escribir primero. Llámale.");
     } else if (PLANTILLA) {
       via = "plantilla";
       await wa.enviarPlantilla(cita.telefono, PLANTILLA, IDIOMA, [cita.nombre.split(" ")[0], cita.servicio, `${agenda.fechaBonita(cita.fecha)} a las ${agenda.horaBonita(cita.hora)}`]);
