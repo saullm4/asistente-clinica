@@ -72,10 +72,16 @@ export async function revisar() {
   }
 }
 
-// Cada 10 minutos basta y deja descansar a la base de datos, que en los planes gratis se cobra por tiempo encendida.
-const CADA_MS = 10 * 60 * 1000;
+// Cada revisión despierta la base, y en Neon gratis solo hay horas de cómputo para medio mes encendida.
+// Cada 30 minutos y solo de día gasta cerca de la quinta parte, y nadie recibe avisos de madrugada.
+const CADA_MS = 30 * 60 * 1000;
+const DESDE = "06:00", HASTA = "22:00";
 export function iniciar() {
-  const tarea = () => revisar().catch((e) => console.error("[recordatorios]", e));
+  const tarea = () => {
+    const { hora } = agenda.ahoraLocal();
+    if (hora < DESDE || hora >= HASTA) return;
+    revisar().catch((e) => console.error("[recordatorios]", e));
+  };
   setInterval(tarea, CADA_MS);
   tarea();
   console.log(`[recordatorios] activos: ${AVISOS.map((m) => (m >= 60 ? `${m / 60} h` : `${m} min`)).join(" y ")} antes de cada cita`);
