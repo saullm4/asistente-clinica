@@ -49,3 +49,7 @@ Por defecto usa `claude-opus-5-5` con esfuerzo `low`. Para gastar mucho menos po
 - `data/db.json` vive en el disco del servidor. En Render gratis ese disco se borra al reiniciar: para clientes reales usa un disco persistente o una base de datos.
 - Para escribirle a un paciente que no ha escrito en 24 h (recordatorios de citas agendadas hace días), Meta exige una plantilla aprobada: créala en WhatsApp Manager y pon su nombre en `WA_PLANTILLA_RECORDATORIO` (con 3 variables: nombre, servicio, fecha y hora).
 - Pon `WA_APP_SECRET` para verificar que los mensajes vienen de Meta, y cambia `PANEL_CLAVE`.
+
+## Página del negocio (automatsol365.com)
+
+La carpeta `sitio/` es la página pública, en HTML y CSS sin compilar. Se publica en Render como **Static Site** aparte del bot, para que no se duerma: Build Command `echo listo`, Publish Directory `sitio`.
