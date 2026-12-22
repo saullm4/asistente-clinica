@@ -49,6 +49,7 @@ El WhatsApp usa `claude-haiku-5-5` con esfuerzo `low`. Para cambiarlo, pon otro 
 ## Notas para producción
 
 - Sin `DATABASE_URL` las citas van a `data/db.json`, que en Render gratis se borra al reiniciar. Con clientes reales usa siempre la base de datos (abajo).
+- En Render gratis el bot se visita solo cada 10 minutos para no dormirse. Eso gasta casi todas las 750 horas gratis del mes, que comparten los servicios web de la cuenta: si agregas otro web service gratis, pon `MANTENER_DESPIERTO=no` o pasa uno a plan de pago. Los sitios estáticos no cuentan.
 - Para escribirle a un paciente que no ha escrito en 24 h (recordatorios de citas agendadas hace días), Meta exige una plantilla aprobada: créala en WhatsApp Manager y pon su nombre en `WA_PLANTILLA_RECORDATORIO` (con 3 variables: nombre, servicio, fecha y hora).
 - Pon `WA_APP_SECRET` para verificar que los mensajes vienen de Meta, y cambia `PANEL_CLAVE`.
 

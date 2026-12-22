@@ -5,6 +5,7 @@ import * as db from "./db.js";
 import * as agenda from "./agenda.js";
 import * as wa from "./whatsapp.js";
 import * as recordatorios from "./recordatorios.js";
+import * as despierto from "./despierto.js";
 import { responder, MODEL } from "./ia.js";
 import { crearDemo } from "./demo.js";
 import { crearLlamadas } from "./llamadas.js";
@@ -176,4 +177,5 @@ app.listen(PORT, () => {
   console.log(`   WhatsApp:   ${wa.configurado ? "configurado ✔" : "sin configurar (solo simulador)"}`);
   if (!process.env.ANTHROPIC_API_KEY) console.warn("⚠️  Falta ANTHROPIC_API_KEY en .env");
   recordatorios.iniciar();
+  despierto.iniciar();
 });
