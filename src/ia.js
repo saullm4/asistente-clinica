@@ -121,30 +121,30 @@ const TOOLS = [
   },
 ];
 
-function ejecutar(nombre, input, ctx) {
+async function ejecutar(nombre, input, ctx) {
   switch (nombre) {
     case "consultar_horarios":
       return agenda.horariosDisponibles(input.fecha, input.servicio);
     case "agendar_cita": {
-      const r = agenda.agendar({ ...input, telefono: ctx.telefono });
+      const r = await agenda.agendar({ ...input, telefono: ctx.telefono });
       if (r.ok) ctx.acciones.push({ tipo: "agendada", cita: r.cita });
       return r;
     }
     case "ver_mis_citas":
-      return { citas: db.citasDePaciente(ctx.telefono).map(agenda.resumen) };
+      return { citas: (await agenda.citasDe(ctx.telefono)).map(agenda.resumen) };
     case "cancelar_cita": {
-      const r = agenda.cancelar({ telefono: ctx.telefono, id: input.folio });
+      const r = await agenda.cancelar({ telefono: ctx.telefono, id: input.folio });
       if (r.ok) ctx.acciones.push({ tipo: "cancelada", cita: r.cancelada });
       return r;
     }
     case "reagendar_cita": {
-      const r = agenda.reagendar({ telefono: ctx.telefono, id: input.folio, fecha: input.fecha, hora: input.hora });
+      const r = await agenda.reagendar({ telefono: ctx.telefono, id: input.folio, fecha: input.fecha, hora: input.hora });
       if (r.ok) ctx.acciones.push({ tipo: "reagendada", cita: r.cita });
       return r;
     }
     case "pasar_a_humano":
-      db.setPausaHumano(ctx.telefono, true);
-      db.registrarEvento("pasar_a_humano", `${ctx.telefono}: ${input.motivo}`);
+      await db.pausar(ctx.telefono, true);
+      await db.registrarEvento("pasar_a_humano", `${ctx.telefono}: ${input.motivo}`);
       ctx.acciones.push({ tipo: "humano", motivo: input.motivo });
       return { ok: true, nota: `Avisado. Dile al paciente que alguien del equipo le escribirá pronto (o que puede llamar al ${c.telefono_humano}).` };
     default:
@@ -154,9 +154,9 @@ function ejecutar(nombre, input, ctx) {
 
 // Contexto que cambia en cada mensaje: va en un mensaje de sistema al final,
 // para no tocar las instrucciones fijas.
-function contextoDelMomento(telefono, nombre) {
+async function contextoDelMomento(telefono, nombre) {
   const ahora = agenda.ahoraLocal();
-  const citas = db.citasDePaciente(telefono).map(agenda.resumen);
+  const citas = (await agenda.citasDe(telefono)).map(agenda.resumen);
   return `Ahora en la clínica: ${agenda.fechaBonita(ahora.fecha)} ${ahora.fecha}, ${ahora.hora} h.
 Calendario de referencia:
 ${agenda.calendarioProximosDias(14)}
@@ -170,12 +170,12 @@ Citas activas del paciente: ${citas.length ? JSON.stringify(citas) : "ninguna"}.
  */
 export async function responder(telefono, textoPaciente, { nombrePerfil } = {}) {
   // El historial ya incluye el mensaje actual (se guarda al llegar); lo quitamos para no duplicarlo.
-  const previo = db.historialParaIA(telefono);
+  const previo = await db.historialParaIA(telefono);
   if (previo.at(-1)?.role === "user" && previo.at(-1).content === textoPaciente) previo.pop();
   const messages = [
     ...previo,
     { role: "user", content: textoPaciente },
-    { role: "system", content: contextoDelMomento(telefono, nombrePerfil) },
+    { role: "system", content: await contextoDelMomento(telefono, nombrePerfil) },
   ];
   const ctx = { telefono, acciones: [] };
   const uso = { entrada: 0, salida: 0, cache: 0 };
@@ -208,15 +208,15 @@ export async function responder(telefono, textoPaciente, { nombrePerfil } = {}) 
     messages.push({ role: "assistant", content: resp.content });
     messages.push({
       role: "user",
-      content: llamadas.map((b) => {
+      content: await Promise.all(llamadas.map(async (b) => {
         let resultado;
         try {
-          resultado = ejecutar(b.name, b.input, ctx);
+          resultado = await ejecutar(b.name, b.input, ctx);
         } catch (e) {
           resultado = { error: String(e.message || e) };
         }
         return { type: "tool_result", tool_use_id: b.id, content: JSON.stringify(resultado), is_error: Boolean(resultado?.error) };
-      }),
+      })),
     });
   }
   return { texto: `Perdón, tuve un problema. ¿Puedes intentarlo de nuevo o llamar al ${c.telefono_humano}?`, acciones: ctx.acciones, uso };

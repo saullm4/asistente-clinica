@@ -2,6 +2,7 @@
 import * as db from "./db.js";
 import * as agenda from "./agenda.js";
 import * as wa from "./whatsapp.js";
+import { variantes } from "./telefonos.js";
 
 // Minutos antes de la cita en que se manda cada recordatorio. Por defecto 24 h y 2 h.
 const AVISOS = (process.env.RECORDATORIOS_MINUTOS || "1440,120").split(",").map((n) => Number(n.trim())).filter(Boolean);
@@ -19,10 +20,20 @@ function textoRecordatorio(cita, minutos) {
   return `${nombre}, tu cita de *${cita.servicio}* es hoy a las *${agenda.horaBonita(cita.hora)}*. Te esperamos en ${c.direccion}.\n${c.mapa}`;
 }
 
+// WhatsApp solo deja escribir libremente a quien escribió en las últimas 24 h; a los demás, con plantilla aprobada.
+// Quien agendó por llamada casi nunca ha escrito, así que sin plantilla no hay forma de recordarle.
+export const puedeRecordarA = (telefono) => !telefono.startsWith("sim-") && wa.configurado && Boolean(PLANTILLA);
+
+async function ultimoMensaje(telefono) {
+  const convs = await Promise.all(variantes(telefono).map((t) => db.conversacion(t)));
+  const vivas = convs.filter((c) => c?.ultimoMensajePaciente).sort((a, b) => b.ultimoMensajePaciente.localeCompare(a.ultimoMensajePaciente));
+  return vivas[0] ?? null;
+}
+
 export async function enviarRecordatorio(cita, minutos, { forzar = false } = {}) {
   const texto = textoRecordatorio(cita, minutos);
-  const conv = db.conversacion(cita.telefono);
-  const dentroDeVentana = conv?.ultimoMensajePaciente && Date.now() - new Date(conv.ultimoMensajePaciente).getTime() < VENTANA_MS;
+  const conv = await ultimoMensaje(cita.telefono);
+  const dentroDeVentana = conv && Date.now() - new Date(conv.ultimoMensajePaciente).getTime() < VENTANA_MS;
   let via = "texto";
   try {
     if (cita.telefono.startsWith("sim-")) {
@@ -33,34 +44,39 @@ export async function enviarRecordatorio(cita, minutos, { forzar = false } = {})
       via = "plantilla";
       await wa.enviarPlantilla(cita.telefono, PLANTILLA, IDIOMA, [cita.nombre.split(" ")[0], cita.servicio, `${agenda.fechaBonita(cita.fecha)} a las ${agenda.horaBonita(cita.hora)}`]);
     } else {
-      throw new Error("El paciente no ha escrito en 24 h y no hay plantilla aprobada (WA_PLANTILLA_RECORDATORIO).");
+      throw new Error(`no se puede mandar por WhatsApp porque no ha escrito en 24 h y falta la plantilla aprobada. Conviene llamarle al ${cita.telefono}`);
     }
-    db.agregarMensaje(cita.telefono, "assistant", texto);
-    cita.recordatorios[minutos] = new Date().toISOString();
-    db.actualizarCita(cita.id, { recordatorios: cita.recordatorios });
-    db.registrarEvento("recordatorio", `${cita.nombre} · ${agenda.fechaBonita(cita.fecha)} ${agenda.horaBonita(cita.hora)} (${via})`);
+    await db.marcarRecordatorio(cita.id, minutos, new Date().toISOString());
+    await db.agregarMensaje(conv?.telefono ?? cita.telefono, "assistant", texto);
+    await db.registrarEvento("recordatorio", `${cita.nombre} · ${agenda.fechaBonita(cita.fecha)} ${agenda.horaBonita(cita.hora)} (${via})`);
     return { ok: true, via };
   } catch (e) {
-    db.registrarEvento("error", `Recordatorio a ${cita.nombre}: ${e.message}`);
+    if (!forzar) await db.marcarRecordatorio(cita.id, minutos, "fallido");
+    await db.registrarEvento("error", `Recordatorio a ${cita.nombre}: ${e.message}`);
     return { ok: false, error: e.message };
   }
 }
 
 export async function revisar() {
   const ahora = Date.now();
-  for (const cita of db.citasActivas()) {
-    const inicio = new Date(cita.inicioUTC).getTime();
-    if (inicio < ahora) continue;
+  for (const cita of await db.citasDesde(new Date(ahora).toISOString())) {
+    if (cita.estado !== "confirmada") continue;
     // El aviso más cercano que ya toca y no se ha enviado (no mandamos dos juntos).
-    const pendientes = AVISOS.filter((m) => inicio - ahora <= m * 60000 && !cita.recordatorios?.[m]);
+    const pendientes = AVISOS.filter((m) => new Date(cita.inicioUTC).getTime() - ahora <= m * 60000 && !cita.recordatorios[m]);
     if (!pendientes.length) continue;
     const m = Math.min(...pendientes);
-    for (const otro of pendientes) cita.recordatorios[otro] ??= "omitido";
+    // Se aparta antes de enviar: si hay dos servidores encendidos (en un despliegue), solo uno lo manda.
+    if (!(await db.apartarRecordatorio(cita.id, m))) continue;
+    for (const otro of pendientes) if (otro !== m) await db.marcarRecordatorio(cita.id, otro, "omitido");
     await enviarRecordatorio(cita, m);
   }
 }
 
+// Cada 10 minutos basta y deja descansar a la base de datos, que en los planes gratis se cobra por tiempo encendida.
+const CADA_MS = 10 * 60 * 1000;
 export function iniciar() {
-  setInterval(() => revisar().catch((e) => console.error("[recordatorios]", e)), 60 * 1000);
+  const tarea = () => revisar().catch((e) => console.error("[recordatorios]", e));
+  setInterval(tarea, CADA_MS);
+  tarea();
   console.log(`[recordatorios] activos: ${AVISOS.map((m) => (m >= 60 ? `${m / 60} h` : `${m} min`)).join(" y ")} antes de cada cita`);
 }

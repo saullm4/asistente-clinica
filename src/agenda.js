@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as db from "./db.js";
+import { normalizarTelefono, variantes } from "./telefonos.js";
 
 export const clinica = JSON.parse(
   fs.readFileSync(process.env.CLINICA_CONFIG || path.resolve("config/clinica.json"), "utf8"),
@@ -68,9 +69,10 @@ export function calendarioProximosDias(n = 14) {
 }
 
 // ---------- Servicios ----------
-const normalizar = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+export const normalizar = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 export function buscarServicio(nombre) {
   const n = normalizar(nombre || "");
+  if (!n) return undefined;
   return (
     clinica.servicios.find((s) => normalizar(s.nombre) === n) ||
     clinica.servicios.find((s) => normalizar(s.nombre).includes(n) || n.includes(normalizar(s.nombre)))
@@ -78,13 +80,18 @@ export function buscarServicio(nombre) {
 }
 
 // ---------- Disponibilidad ----------
+function esFecha(f) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return false;
+  const d = new Date(`${f}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f;
+}
 function ocupa(cita) {
   const ini = aMin(cita.hora);
   return [ini, ini + cita.duracion];
 }
 
-export function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId } = {}) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return { error: "Fecha inválida. Usa el formato AAAA-MM-DD." };
+export async function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId } = {}) {
+  if (!esFecha(fecha)) return { error: "Fecha inválida. Usa el formato AAAA-MM-DD." };
   const servicio = buscarServicio(servicioNombre) || clinica.servicios[0];
   const hoy = ahoraLocal();
   if (fecha < hoy.fecha) return { fecha, horarios: [], motivo: "Esa fecha ya pasó." };
@@ -97,7 +104,7 @@ export function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId } = {
   const paso = clinica.intervalo_minutos || 30;
   const [abre, cierra] = rango.map(aMin);
   const comida = clinica.comida ? clinica.comida.map(aMin) : null;
-  const ocupadas = db.citasActivas().filter((c) => c.fecha === fecha && c.id !== ignorarCitaId).map(ocupa);
+  const ocupadas = (await db.citasDeFecha(fecha)).filter((c) => c.id !== ignorarCitaId).map(ocupa);
   const minimo = fecha === hoy.fecha ? aMin(hoy.hora) + 60 : -1; // hoy: al menos 1 h de anticipación
 
   const horarios = [];
@@ -114,41 +121,66 @@ export function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId } = {
   };
 }
 
+// El primer día con espacio después de una fecha, para no hacer que el cliente adivine.
+export async function siguienteDiaConLugar(fecha, servicio) {
+  for (let i = 1; i <= 7; i++) {
+    const d = await horariosDisponibles(sumarDias(fecha, i), servicio);
+    if (d.horarios?.length) return d;
+  }
+  return null;
+}
+
 // ---------- Acciones ----------
-export function agendar({ telefono, nombre, servicio, fecha, hora, notas }) {
+const ocupado = async (fecha, hora, servicio, opciones) => {
+  const disp = await horariosDisponibles(fecha, servicio, opciones);
+  return { error: `Las ${hora} ya no está disponible el ${fechaBonita(fecha)}.`, horarios_disponibles: (disp.horarios || []).slice(0, 12) };
+};
+
+export const citasDe = (telefono) => db.citasDeTelefonos(variantes(telefono));
+
+export async function agendar({ telefono, nombre, servicio, fecha, hora, notas, canal = "whatsapp", llamadaId = null }) {
   const s = buscarServicio(servicio);
   if (!s) return { error: `No existe el servicio "${servicio}". Servicios: ${clinica.servicios.map((x) => x.nombre).join(", ")}` };
-  const disp = horariosDisponibles(fecha, s.nombre);
+  // Si la misma petición llega dos veces, se regresa la cita que ya quedó en lugar de decir "ocupado".
+  const repetida = (await citasDe(telefono)).find((c) => c.fecha === fecha && c.hora === hora && c.servicio === s.nombre && normalizar(c.nombre) === normalizar(nombre));
+  if (repetida) return { ok: true, cita: resumen(repetida) };
+  const disp = await horariosDisponibles(fecha, s.nombre);
   if (disp.error) return disp;
-  if (!disp.horarios.includes(hora))
-    return { error: `Las ${hora} ya no está disponible el ${fecha}.`, horarios_disponibles: disp.horarios.slice(0, 12) };
-  const cita = db.agregarCita({
-    id: db.nuevoId(), telefono, nombre, servicio: s.nombre, precio: s.precio, duracion: s.duracion,
-    fecha, hora, notas: notas || "", estado: "confirmada",
+  if (!disp.horarios.includes(hora)) return ocupado(fecha, hora, s.nombre);
+  const cita = await db.agregarCita({
+    id: await db.nuevoFolio(), telefono, nombre: nombre.trim(), servicio: s.nombre, precio: s.precio, duracion: s.duracion,
+    fecha, hora, notas: notas || "", estado: "confirmada", canal, llamadaId,
     inicioUTC: aUTC(fecha, hora).toISOString(), creada: new Date().toISOString(), recordatorios: {},
   });
-  db.registrarEvento("cita_agendada", `${cita.nombre} · ${cita.servicio} · ${fechaBonita(fecha)} ${horaBonita(hora)}`);
+  if (!cita) return ocupado(fecha, hora, s.nombre); // alguien la ganó hace un instante
+  await db.registrarEvento("cita_agendada", `${cita.nombre} · ${cita.servicio} · ${fechaBonita(fecha)} ${horaBonita(hora)}`);
   return { ok: true, cita: resumen(cita) };
 }
 
-export function cancelar({ telefono, id }) {
-  const c = db.buscarCita(id);
-  if (!c || c.telefono !== telefono || c.estado !== "confirmada") return { error: "No encontré una cita activa con ese folio para este número." };
-  db.actualizarCita(c.id, { estado: "cancelada", canceladaEn: new Date().toISOString() });
-  db.registrarEvento("cita_cancelada", `${c.nombre} · ${c.servicio} · ${fechaBonita(c.fecha)} ${horaBonita(c.hora)}`);
+const SIN_CITA = { error: "No encontré una cita activa con ese folio para este número." };
+async function citaPropia(telefono, id) {
+  const c = await db.buscarCita(String(id));
+  const mismo = c && (c.telefono === telefono || (normalizarTelefono(telefono) && normalizarTelefono(c.telefono) === normalizarTelefono(telefono)));
+  return mismo && c.estado === "confirmada" ? c : null;
+}
+
+export async function cancelar({ telefono, id }) {
+  const c = await citaPropia(telefono, id);
+  if (!c || !(await db.cancelarCita(c.id))) return SIN_CITA;
+  await db.registrarEvento("cita_cancelada", `${c.nombre} · ${c.servicio} · ${fechaBonita(c.fecha)} ${horaBonita(c.hora)}`);
   return { ok: true, cancelada: resumen(c) };
 }
 
-export function reagendar({ telefono, id, fecha, hora }) {
-  const c = db.buscarCita(id);
-  if (!c || c.telefono !== telefono || c.estado !== "confirmada") return { error: "No encontré una cita activa con ese folio para este número." };
-  const disp = horariosDisponibles(fecha, c.servicio, { ignorarCitaId: c.id });
+export async function reagendar({ telefono, id, fecha, hora }) {
+  const c = await citaPropia(telefono, id);
+  if (!c) return SIN_CITA;
+  const disp = await horariosDisponibles(fecha, c.servicio, { ignorarCitaId: c.id });
   if (disp.error) return disp;
-  if (!disp.horarios.includes(hora)) return { error: `Las ${hora} no está disponible el ${fecha}.`, horarios_disponibles: disp.horarios.slice(0, 12) };
-  const antes = `${fechaBonita(c.fecha)} ${horaBonita(c.hora)}`;
-  db.actualizarCita(c.id, { fecha, hora, inicioUTC: aUTC(fecha, hora).toISOString(), recordatorios: {}, confirmacionPaciente: null });
-  db.registrarEvento("cita_reagendada", `${c.nombre} · de ${antes} a ${fechaBonita(fecha)} ${horaBonita(hora)}`);
-  return { ok: true, cita: resumen(c) };
+  if (!disp.horarios.includes(hora)) return ocupado(fecha, hora, c.servicio, { ignorarCitaId: c.id });
+  const nueva = await db.moverCita(c.id, { fecha, hora, inicioUTC: aUTC(fecha, hora).toISOString() });
+  if (!nueva) return ocupado(fecha, hora, c.servicio, { ignorarCitaId: c.id });
+  await db.registrarEvento("cita_reagendada", `${c.nombre} · de ${fechaBonita(c.fecha)} ${horaBonita(c.hora)} a ${fechaBonita(fecha)} ${horaBonita(hora)}`);
+  return { ok: true, cita: resumen(nueva) };
 }
 
 export function resumen(c) {
