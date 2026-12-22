@@ -5,6 +5,7 @@ import { NEGOCIOS } from "../sitio/negocios.js";
 import { FRASES, temasDe, textoDe } from "../sitio/frases.js";
 import { DIAS, hora12, aHora, deHora, enDias, fechaISO, deISO, diasEntre, libres, recursoLibre, sugerir } from "../sitio/horarios.js";
 
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const MODELO = "claude-haiku-5-5";
 const ORIGENES = new Set(["https://automatsol365.com", "https://www.automatsol365.com", "https://automatsol365.onrender.com", ...(process.env.DEMO_ORIGENES || "").split(",").filter(Boolean)]);
 
@@ -45,12 +46,14 @@ Días: ${calendario(n, hoy, 15)}
 
 Cómo escribes:
 - Español de México, cálida y natural, de una a tres líneas. Tutea, salvo que el cliente hable de usted.
-- Contesta primero lo que preguntó. Haz una sola pregunta a la vez. Horas como 5:30 p.m. Sin asteriscos ni listas.
+- Contesta primero lo que preguntó. Haz una sola pregunta por mensaje, al final. Sin asteriscos ni listas.
+- Horas como 5:30 p.m. y días como "el jueves" o "el jueves 24"; las fechas AAAA-MM-DD son solo para el campo fecha.
+- Aunque haya muchas horas libres, menciona máximo tres, repartidas en el día. Ejemplo: "El jueves tengo 9:00 a.m., 2:00 p.m. o 5:30 p.m. ¿Cuál te acomoda?"
 - No inventes. Si un dato no está arriba, di que lo confirma una persona del equipo.
 - No des diagnósticos ni indicaciones médicas. Ante algo grave, recomienda acudir a urgencias o llamar al 911.
 - Si te piden algo ajeno al negocio, dilo con amabilidad y regresa al tema.
 
-Para agendar necesitas ${n.servicios ? "servicio" : "número de personas"}, día, hora libre y nombre. Ofrece dos o tres horas libres, no todas. Cuando tengas los cuatro datos usa accion "agendar" y confirma en el mismo mensaje. Si ya hay algo agendado y lo cambia, usa "agendar" otra vez con los datos nuevos. Para cancelar usa "cancelar". Si pide una persona, o es un grupo mayor al permitido, usa "persona". En los demás casos, "ninguna".
+Para agendar necesitas ${n.servicios ? "servicio" : "número de personas"}, día, hora libre y nombre. Cuando tengas los cuatro datos usa accion "agendar" y confirma en el mismo mensaje. Si ya hay algo agendado y lo cambia, usa "agendar" otra vez con los datos nuevos. Para cancelar usa "cancelar". Si pide una persona, o es un grupo mayor al permitido, usa "persona". En los demás casos, "ninguna".
 
 Llena los campos con lo que ya sabes de toda la conversación; deja "" o 0 en lo que falte. En sugerencias pon de una a tres respuestas cortas que el cliente podría dar ahora, escritas como él las diría.`;
 }
@@ -101,6 +104,9 @@ function revisarCita(n, j, hoy) {
   }
   return { cita: { que: n.personas ? `Mesa para ${j.personas}` : servicio.nombre, fecha: j.fecha, inicio, dura, recurso, nombre: j.nombre.trim().slice(0, 40) } };
 }
+
+// Si a Haiku se le escapa una fecha AAAA-MM-DD en el mensaje, el cliente la lee como "24 de diciembre".
+const sinFechaISO = (t) => t.replace(/\b\d{4}-(\d\d)-(\d\d)\b/g, (todo, mes, dia) => (MESES[mes - 1] ? `${+dia} de ${MESES[mes - 1]}` : todo));
 
 export function crearDemo(cliente = new Anthropic()) {
   async function pedir(tipo, clave, hoy, messages, tope) {
@@ -153,7 +159,8 @@ export function crearDemo(cliente = new Anthropic()) {
       return l.at(-1)?.role === "user" ? l : null;
     },
     salir: (j, n, hoy) => {
-      const sugerencias = j.sugerencias.slice(0, 3).map((s) => s.slice(0, 40));
+      j.respuesta = sinFechaISO(j.respuesta);
+      const sugerencias = j.sugerencias.map(sinFechaISO).slice(0, 3).map((s) => s.slice(0, 40));
       if (j.accion !== "agendar") return { texto: j.respuesta, accion: j.accion, sugerencias };
       const r = revisarCita(n, j, hoy);
       if (r.falta) return { texto: /[¿?]/.test(j.respuesta) ? j.respuesta : "Me falta un dato para apartarlo. ¿Me confirmas día, hora y nombre?", accion: "ninguna", sugerencias };
