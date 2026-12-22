@@ -1,9 +1,9 @@
 // Llamada simulada: el navegador escucha, Haiku entiende y Sofía contesta con frases ya grabadas.
 // Lo que se grabó una vez no vuelve a gastar créditos de voz; cada turno cuesta, como mucho, unos cuantos tokens.
-import { FRASES } from "./frases.js";
+import { FRASES, textoDe } from "./frases.js";
+import { crearOido, puedeOir } from "./oido.js";
 import { crearTelefonista } from "./telefono.js";
 
-const Reconocer = window.SpeechRecognition || window.webkitSpeechRecognition;
 const TOPE = 180; // segundos
 // Al cerrar el micrófono, el celular tarda un momento en regresar el volumen normal. Si Sofía empieza antes, se oye bajita y con un clic.
 const ASENTAR = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 450 : 120; // ms
@@ -12,8 +12,9 @@ const ESPERAS = ["espere1", "espere2", "espere3"];
 export function crearLlamada({ $, el, preguntar, negocio, hoy, alAgendar }) {
   const caja = $("llamada"), estado = $("voz-estado"), boton = $("llamar"), silenciar = $("silenciar");
   const pistas = new Map(); // grabaciones ya descargadas
-  let audio = null, sesion = 0, reloj = 0, tono = null, oido = null, sonando = [], mudo = false;
+  let audio = null, sesion = 0, reloj = 0, tono = null, sonando = [], mudo = false;
   let salida = null, fondo = null, cerroOido = 0;
+  const oido = puedeOir ? crearOido({ alCerrar: () => { cerroOido = performance.now(); } }) : null;
 
   document.querySelector(".onda").append(...Array.from({ length: 27 }, (_, i) => {
     const b = el("i"), a = 0.3 + 0.7 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.31));
@@ -87,27 +88,6 @@ export function crearLlamada({ $, el, preguntar, negocio, hoy, alAgendar }) {
     tono = o;
   }
 
-  // ---- Oído ----
-  // Regresa lo que dijo la persona, "" si no dijo nada, o null si no hay micrófono.
-  function escuchar() {
-    return new Promise((listo) => {
-      const r = new Reconocer();
-      let texto = "", pausa = 0, fallo = false;
-      oido = r;
-      r.lang = "es-MX"; r.interimResults = true; r.maxAlternatives = 1;
-      const limite = setTimeout(() => r.stop(), 12000);
-      r.onresult = (e) => {
-        texto = Array.from(e.results, (x) => x[0].transcript).join(" ");
-        clearTimeout(pausa);
-        pausa = setTimeout(() => r.stop(), 1100); // ya terminó de hablar
-      };
-      r.onerror = (e) => { if (["not-allowed", "service-not-allowed", "audio-capture"].includes(e.error)) fallo = true; };
-      r.onend = () => { clearTimeout(limite); clearTimeout(pausa); if (oido === r) oido = null; cerroOido = performance.now(); listo(fallo ? null : texto.trim()); };
-      modo("oye");
-      try { r.start(); } catch { fallo = true; r.onend(); }
-    });
-  }
-
   // ---- Llamada ----
   async function entender(tel, dicho, ultima, mia) {
     const facil = tel.local(dicho);
@@ -140,7 +120,8 @@ export function crearLlamada({ $, el, preguntar, negocio, hoy, alAgendar }) {
     timbrar();
     const saludo = pista("saludo", clave);
     precargar(clave, mia);
-    await Promise.all([dormir(2600), saludo.catch(() => {})]);
+    const microfono = Promise.race([oido?.preparar(), dormir(20000)]); // mientras la persona contesta el permiso, sigue "Llamando"
+    await Promise.all([dormir(2600), saludo.catch(() => {}), microfono]);
     if (mia !== sesion) return;
     tono.stop();
 
@@ -151,19 +132,20 @@ export function crearLlamada({ $, el, preguntar, negocio, hoy, alAgendar }) {
     }, 1000);
 
     await decir(["saludo"], mia);
-    if (!Reconocer) { await decir(["navegador"], mia); return colgar(mia); }
-    let ultima = "saludo", callados = 0;
+    if (!oido) { await decir(["navegador"], mia); return colgar(mia); }
+    let ultima = "saludo", callados = 0, dijo = textoDe(FRASES[clave].saludo);
     while (mia === sesion) {
       if (s >= TOPE) { await decir(["tiempo"], mia); return colgar(mia); }
       if (mudo) { modo(""); await dormir(250); continue; }
-      const dicho = await escuchar();
+      modo("oye");
+      const dicho = await oido.escuchar(dijo);
       if (mia !== sesion) return;
       if (mudo) continue;
       modo("");
       if (dicho === null) { await decir(["microfono"], mia); return colgar(mia); }
       if (!dicho) {
         if (++callados > 2) { await decir(["corta"], mia); return colgar(mia); }
-        if (callados === 2) await decir(["silencio"], mia);
+        if (callados === 2) { await decir(["silencio"], mia); dijo = textoDe(FRASES.comun.silencio); }
         continue;
       }
       callados = 0;
@@ -171,6 +153,7 @@ export function crearLlamada({ $, el, preguntar, negocio, hoy, alAgendar }) {
       if (mia !== sesion) return;
       if (r.cita || r.cancelada) alAgendar(r.cita);
       ultima = r.clips.at(-1);
+      dijo = r.clips.map((id) => textoDe(FRASES[clave][id] || FRASES.comun[id])).join(" ");
       await decir(r.clips, mia);
       if (r.colgar) return colgar(mia);
     }
@@ -183,7 +166,7 @@ export function crearLlamada({ $, el, preguntar, negocio, hoy, alAgendar }) {
     clearInterval(reloj);
     try { tono?.stop(); } catch { /* ya terminó */ }
     if (salida) { cerrarSalida(); const s = sonando; sonando = []; setTimeout(() => s.forEach((x) => { try { x.stop(); } catch { /* ya terminó */ } }), 80); }
-    oido?.abort(); oido = null;
+    oido?.cerrar();
     modo("");
     caja.classList.remove("activa");
     boton.classList.remove("colgar");
@@ -194,7 +177,7 @@ export function crearLlamada({ $, el, preguntar, negocio, hoy, alAgendar }) {
   const pintarMudo = () => { silenciar.setAttribute("aria-pressed", String(mudo)); silenciar.setAttribute("aria-label", mudo ? "Activar micrófono" : "Silenciar micrófono"); };
 
   boton.onclick = () => (caja.classList.contains("activa") ? colgar() : llamar());
-  silenciar.onclick = () => { mudo = !mudo; pintarMudo(); if (mudo) oido?.abort(); };
+  silenciar.onclick = () => { mudo = !mudo; pintarMudo(); if (mudo) oido?.cerrar(); };
   addEventListener("pagehide", () => colgar());
 
   return { preparar: () => { colgar(); estado.textContent = ""; } };
