@@ -37,7 +37,9 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 | `src/agenda.js` | Horarios disponibles, agendar, cancelar, reagendar |
 | `src/recordatorios.js` | Revisa cada minuto y manda recordatorios |
 | `src/whatsapp.js` | Envío de mensajes por WhatsApp Cloud API |
-| `src/db.js` | Guarda citas y conversaciones en `data/db.json` |
+| `src/llamadas.js` | Lo que la asistente de voz puede hacer con la agenda durante una llamada |
+| `src/db.js` | Elige dónde se guarda todo: PostgreSQL (`almacen-postgres.js`) o archivo de pruebas (`almacen-archivo.js`) |
+| `agente/agente.js` | Arma las instrucciones y herramientas del agente de voz con los datos de `clinica.json` |
 | `config/clinica.json` | Datos del negocio |
 
 ## Costos de IA
@@ -46,9 +48,36 @@ El WhatsApp usa `claude-haiku-5-5` con esfuerzo `low`. Para cambiarlo, pon otro 
 
 ## Notas para producción
 
-- `data/db.json` vive en el disco del servidor. En Render gratis ese disco se borra al reiniciar: para clientes reales usa un disco persistente o una base de datos.
+- Sin `DATABASE_URL` las citas van a `data/db.json`, que en Render gratis se borra al reiniciar. Con clientes reales usa siempre la base de datos (abajo).
 - Para escribirle a un paciente que no ha escrito en 24 h (recordatorios de citas agendadas hace días), Meta exige una plantilla aprobada: créala en WhatsApp Manager y pon su nombre en `WA_PLANTILLA_RECORDATORIO` (con 3 variables: nombre, servicio, fecha y hora).
 - Pon `WA_APP_SECRET` para verificar que los mensajes vienen de Meta, y cambia `PANEL_CLAVE`.
+
+## Base de datos (citas permanentes)
+
+Pon en `DATABASE_URL` la dirección de cualquier PostgreSQL y reinicia: las tablas se crean solas y `/salud` debe decir `"citas":"permanentes"`. No hay que cambiar código.
+
+- **Para pruebas, sin costo:** un proyecto gratis de https://neon.com. Copia su "connection string".
+- **Para un cliente:** Render > New > Postgres, plan de 256 MB, en la misma región que el bot; usa su "Internal Database URL". El bot también debe estar en un plan de pago para que no se duerma a media llamada ni deje de mandar recordatorios.
+- Una base por cliente.
+
+Con la base puesta: `PANEL_CLAVE` es obligatoria, el simulador público se apaga (`SIMULADOR=si` lo prende) y no se puede borrar todo desde el panel. Si la base no responde al arrancar, el servidor no enciende, para no aceptar citas que se perderían. La propia base impide que dos citas se encimen.
+
+## Llamadas (agente de voz de ElevenLabs)
+
+El agente usa seis herramientas, `POST /api/llamadas/…`: `horarios`, `agendar`, `buscar`, `cambiar`, `cancelar` y `recado`. Todas exigen la cabecera `x-clave-llamadas`. La clave completa vive como secreto en ElevenLabs; aquí solo se guarda su huella SHA-256 en `llamadas_clave_sha256` de `clinica.json` (o `LLAMADAS_CLAVE_SHA256`).
+
+Para consultar, cambiar o cancelar una cita hay que llamar desde el número con que se hizo, o decir ese número y el nombre completo.
+
+Para un cliente nuevo: genera una clave propia, guárdala en ElevenLabs, pon su huella en `clinica.json` y corre `npm run agente -- https://SU-BOT.onrender.com ID_DEL_SECRETO`. Imprime las instrucciones y herramientas listas para el agente. Si cambias precios u horarios en `clinica.json`, vuelve a correrlo y actualiza el agente.
+
+```bash
+# clave y huella nuevas
+node -e 'const c=require("crypto"),k=c.randomBytes(32).toString("base64url");console.log("clave:",k,"\nhuella:",c.createHash("sha256").update(k).digest("hex"))'
+```
+
+## Pruebas
+
+`npm test` enciende el servidor real y prueba las llamadas. Para probar también PostgreSQL: `DATABASE_URL_PRUEBAS=postgres://… npm test` (**borra** lo que haya en esa base).
 
 ## Página del negocio (automatsol365.com)
 

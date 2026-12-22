@@ -11,6 +11,8 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      # Citas permanentes: agrega DATABASE_URL a mano en Environment (ver README, "Base de datos").
+      # No se declara aquí una base de Render para que nadie active un cobro sin querer.
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: CLAUDE_MODEL

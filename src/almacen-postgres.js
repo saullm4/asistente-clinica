@@ -1,0 +1,161 @@
+// Guarda todo en PostgreSQL. Las citas sobreviven a reinicios y la propia base impide
+// que dos citas se encimen, aunque dos clientes llamen al mismo tiempo.
+import pg from "pg";
+
+const TABLAS = `
+CREATE TABLE IF NOT EXISTS citas (
+  id text PRIMARY KEY,
+  telefono text NOT NULL,
+  nombre text NOT NULL,
+  servicio text NOT NULL,
+  precio integer NOT NULL,
+  duracion integer NOT NULL CHECK (duracion > 0),
+  fecha date NOT NULL,
+  hora time NOT NULL,
+  inicio timestamptz NOT NULL,
+  fin timestamptz NOT NULL,
+  notas text NOT NULL DEFAULT '',
+  estado text NOT NULL DEFAULT 'confirmada' CHECK (estado IN ('confirmada', 'cancelada')),
+  canal text NOT NULL,
+  llamada_id text,
+  creada timestamptz NOT NULL DEFAULT now(),
+  cancelada_en timestamptz,
+  recordatorios jsonb NOT NULL DEFAULT '{}',
+  CONSTRAINT citas_sin_encimar EXCLUDE USING gist (tstzrange(inicio, fin) WITH &&) WHERE (estado = 'confirmada')
+);
+CREATE INDEX IF NOT EXISTS citas_telefono ON citas (telefono) WHERE estado = 'confirmada';
+CREATE INDEX IF NOT EXISTS citas_inicio ON citas (inicio);
+CREATE TABLE IF NOT EXISTS conversaciones (
+  telefono text PRIMARY KEY,
+  nombre text,
+  pausado boolean NOT NULL DEFAULT false,
+  ultimo_mensaje_paciente timestamptz
+);
+CREATE TABLE IF NOT EXISTS mensajes (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  telefono text NOT NULL REFERENCES conversaciones ON DELETE CASCADE,
+  role text NOT NULL,
+  content text NOT NULL,
+  ts timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS mensajes_telefono ON mensajes (telefono, id DESC);
+CREATE TABLE IF NOT EXISTS eventos (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  tipo text NOT NULL,
+  detalle text NOT NULL,
+  ts timestamptz NOT NULL DEFAULT now()
+);`;
+
+const CITA = `id, telefono, nombre, servicio, precio, duracion, to_char(fecha, 'YYYY-MM-DD') AS fecha,
+  to_char(hora, 'HH24:MI') AS hora, inicio, notas, estado, canal, llamada_id, creada, cancelada_en, recordatorios`;
+const aCita = (f) => f && {
+  id: f.id, telefono: f.telefono, nombre: f.nombre, servicio: f.servicio, precio: f.precio, duracion: f.duracion,
+  fecha: f.fecha, hora: f.hora, inicioUTC: f.inicio.toISOString(), notas: f.notas, estado: f.estado, canal: f.canal,
+  llamadaId: f.llamada_id, creada: f.creada.toISOString(), canceladaEn: f.cancelada_en?.toISOString() ?? null, recordatorios: f.recordatorios,
+};
+const aMensaje = (m) => ({ role: m.role, content: m.content, ts: m.ts.toISOString() });
+const ENCIMADA = "23P01"; // código de PostgreSQL cuando se viola citas_sin_encimar
+
+export async function crearPostgres(url) {
+  const pool = new pg.Pool({ connectionString: url, max: 5, connectionTimeoutMillis: 10000, idleTimeoutMillis: 30000 });
+  pool.on("error", (e) => console.error("[base] conexión perdida, se abrirá otra:", e.message));
+
+  const preparar = async () => {
+    const c = await pool.connect();
+    try {
+      await c.query("BEGIN");
+      await c.query("SELECT pg_advisory_xact_lock(724001)"); // por si dos servidores arrancan a la vez
+      await c.query(TABLAS);
+      await c.query("COMMIT");
+    } catch (e) {
+      await c.query("ROLLBACK").catch(() => {});
+      throw e;
+    } finally {
+      c.release();
+    }
+  };
+  // Si la base no contesta, el servidor no arranca: peor sería aceptar citas que se van a perder.
+  for (let intento = 1; ; intento++) {
+    try { await preparar(); break; } catch (e) {
+      console.error(`[base] intento ${intento} de 5: ${e.message}`);
+      if (intento === 5) { await pool.end(); throw new Error("No se pudo conectar a la base de datos (revisa DATABASE_URL)"); }
+      await new Promise((r) => setTimeout(r, intento * 1000));
+    }
+  }
+
+  const filas = async (sql, datos) => (await pool.query(sql, datos)).rows;
+  const siNoSeEncima = async (sql, datos) => {
+    try { return aCita((await filas(sql, datos))[0]) ?? null; } catch (e) {
+      if (e.code === ENCIMADA) return null;
+      throw e;
+    }
+  };
+
+  return {
+    permanente: true,
+    cerrar: () => pool.end(),
+
+    // ---------- Citas ----------
+    async citasDeFecha(fecha) { return (await filas(`SELECT ${CITA} FROM citas WHERE fecha = $1 AND estado = 'confirmada'`, [fecha])).map(aCita); },
+    async citasDeTelefonos(telefonos) {
+      return (await filas(`SELECT ${CITA} FROM citas WHERE telefono = ANY($1) AND estado = 'confirmada' ORDER BY inicio`, [telefonos])).map(aCita);
+    },
+    async citasDesde(iso) { return (await filas(`SELECT ${CITA} FROM citas WHERE inicio >= $1 ORDER BY inicio`, [iso])).map(aCita); },
+    async buscarCita(id) { return aCita((await filas(`SELECT ${CITA} FROM citas WHERE id = $1`, [id]))[0]) ?? null; },
+    async existeFolio(id) { return (await filas("SELECT 1 FROM citas WHERE id = $1", [id])).length > 0; },
+    agregarCita: (c) => siNoSeEncima(
+      `INSERT INTO citas (id, telefono, nombre, servicio, precio, duracion, fecha, hora, inicio, fin, notas, canal, llamada_id)
+       VALUES ($1, $2, $3, $4, $5, $6::int, $7, $8, $9::timestamptz, $9::timestamptz + make_interval(mins => $6::int), $10, $11, $12) RETURNING ${CITA}`,
+      [c.id, c.telefono, c.nombre, c.servicio, c.precio, c.duracion, c.fecha, c.hora, c.inicioUTC, c.notas, c.canal, c.llamadaId]),
+    moverCita: (id, { fecha, hora, inicioUTC }) => siNoSeEncima(
+      `UPDATE citas SET fecha = $2, hora = $3, inicio = $4::timestamptz, fin = $4::timestamptz + make_interval(mins => duracion), recordatorios = '{}'
+       WHERE id = $1 AND estado = 'confirmada' RETURNING ${CITA}`, [id, fecha, hora, inicioUTC]),
+    async cancelarCita(id) {
+      return aCita((await filas(`UPDATE citas SET estado = 'cancelada', cancelada_en = now() WHERE id = $1 AND estado = 'confirmada' RETURNING ${CITA}`, [id]))[0]) ?? null;
+    },
+
+    // ---------- Recordatorios ----------
+    async apartarRecordatorio(id, minutos) {
+      return (await filas(`UPDATE citas SET recordatorios = recordatorios || jsonb_build_object($2::text, 'enviando')
+        WHERE id = $1 AND estado = 'confirmada' AND NOT recordatorios ? $2::text RETURNING id`, [id, String(minutos)])).length > 0;
+    },
+    async marcarRecordatorio(id, minutos, valor) {
+      await pool.query("UPDATE citas SET recordatorios = recordatorios || jsonb_build_object($2::text, $3::text) WHERE id = $1", [id, String(minutos), valor]);
+    },
+
+    // ---------- Conversaciones ----------
+    async conversacion(telefono) {
+      const [c] = await filas("SELECT * FROM conversaciones WHERE telefono = $1", [telefono]);
+      return c ? { telefono, nombre: c.nombre, pausadoPorHumano: c.pausado, ultimoMensajePaciente: c.ultimo_mensaje_paciente?.toISOString() ?? null } : null;
+    },
+    async historial(telefono, limite) {
+      return (await filas("SELECT role, content, ts FROM mensajes WHERE telefono = $1 ORDER BY id DESC LIMIT $2", [telefono, limite])).reverse().map(aMensaje);
+    },
+    async agregarMensaje(telefono, role, content, nombre) {
+      await pool.query(
+        `INSERT INTO conversaciones (telefono, nombre, ultimo_mensaje_paciente) VALUES ($1, $2, CASE WHEN $3 THEN now() END)
+         ON CONFLICT (telefono) DO UPDATE SET nombre = COALESCE(EXCLUDED.nombre, conversaciones.nombre),
+           ultimo_mensaje_paciente = COALESCE(EXCLUDED.ultimo_mensaje_paciente, conversaciones.ultimo_mensaje_paciente)`,
+        [telefono, nombre || null, role === "user"]);
+      await pool.query("INSERT INTO mensajes (telefono, role, content) VALUES ($1, $2, $3)", [telefono, role, content]);
+    },
+    async conversaciones() {
+      const lista = await filas(`SELECT c.telefono, c.nombre, c.pausado, m.mensajes FROM conversaciones c
+        CROSS JOIN LATERAL (SELECT json_agg(json_build_object('role', role, 'content', content, 'ts', ts) ORDER BY id) AS mensajes, max(id) AS ultimo
+          FROM (SELECT * FROM mensajes WHERE telefono = c.telefono ORDER BY id DESC LIMIT 60) x) m
+        ORDER BY m.ultimo DESC NULLS LAST LIMIT 100`);
+      return lista.map((c) => ({ ...c, mensajes: c.mensajes ?? [] }));
+    },
+    async pausar(telefono, pausado) {
+      await pool.query("INSERT INTO conversaciones (telefono, pausado) VALUES ($1, $2) ON CONFLICT (telefono) DO UPDATE SET pausado = EXCLUDED.pausado", [telefono, pausado]);
+    },
+
+    // ---------- Bitácora ----------
+    async registrarEvento(tipo, detalle) { await pool.query("INSERT INTO eventos (tipo, detalle) VALUES ($1, $2)", [tipo, detalle]); },
+    async eventos(limite) {
+      return (await filas("SELECT tipo, detalle, ts FROM eventos ORDER BY id DESC LIMIT $1", [limite])).map((e) => ({ ...e, ts: e.ts.toISOString() }));
+    },
+
+    async borrarTodo() { await pool.query("TRUNCATE citas, mensajes, conversaciones, eventos"); },
+  };
+}

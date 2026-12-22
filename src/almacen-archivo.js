@@ -1,0 +1,103 @@
+// Guarda todo en un archivo JSON. Solo para pruebas y demos: en un servidor sin disco
+// propio (Render gratis) el archivo se borra cada vez que se reinicia.
+import fs from "node:fs";
+import path from "node:path";
+
+const vacio = () => ({ citas: [], conversaciones: {}, eventos: [] });
+
+export async function crearArchivo(dir) {
+  const archivo = path.join(dir, "db.json");
+  let db = vacio();
+  if (fs.existsSync(archivo)) db = { ...vacio(), ...JSON.parse(fs.readFileSync(archivo, "utf8")) };
+
+  function guardar() {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(archivo + ".tmp", JSON.stringify(db, null, 2));
+    fs.renameSync(archivo + ".tmp", archivo);
+  }
+  const copia = (x) => (x ? structuredClone(x) : null);
+  const buscar = (id) => db.citas.find((c) => c.id === id);
+  const inicio = (c) => new Date(c.inicioUTC).getTime();
+  const fin = (c) => inicio(c) + c.duracion * 60000;
+  const activas = () => db.citas.filter((c) => c.estado === "confirmada");
+  const choca = (cita) => activas().some((c) => c.id !== cita.id && inicio(cita) < fin(c) && fin(cita) > inicio(c));
+  const conv = (telefono) => (db.conversaciones[telefono] ??= { telefono, nombre: null, mensajes: [], ultimoMensajePaciente: null });
+
+  return {
+    permanente: false,
+    async cerrar() {},
+
+    // ---------- Citas ----------
+    async citasDeFecha(fecha) { return copia(activas().filter((c) => c.fecha === fecha)); },
+    async citasDeTelefonos(telefonos) {
+      return copia(activas().filter((c) => telefonos.includes(c.telefono)).sort((a, b) => inicio(a) - inicio(b)));
+    },
+    async citasDesde(iso) { return copia(db.citas.filter((c) => c.inicioUTC >= iso).sort((a, b) => inicio(a) - inicio(b))); },
+    async buscarCita(id) { return copia(buscar(id)); },
+    async existeFolio(id) { return Boolean(buscar(id)); },
+    async agregarCita(cita) {
+      if (choca(cita)) return null;
+      db.citas.push(structuredClone(cita));
+      guardar();
+      return copia(cita);
+    },
+    async moverCita(id, { fecha, hora, inicioUTC }) {
+      const c = buscar(id);
+      if (!c || c.estado !== "confirmada" || choca({ ...c, inicioUTC })) return null;
+      Object.assign(c, { fecha, hora, inicioUTC, recordatorios: {} });
+      guardar();
+      return copia(c);
+    },
+    async cancelarCita(id) {
+      const c = buscar(id);
+      if (!c || c.estado !== "confirmada") return null;
+      Object.assign(c, { estado: "cancelada", canceladaEn: new Date().toISOString() });
+      guardar();
+      return copia(c);
+    },
+
+    // ---------- Recordatorios ----------
+    async apartarRecordatorio(id, minutos) {
+      const c = buscar(id);
+      if (!c || c.estado !== "confirmada" || c.recordatorios?.[minutos]) return false;
+      c.recordatorios = { ...c.recordatorios, [minutos]: "enviando" };
+      guardar();
+      return true;
+    },
+    async marcarRecordatorio(id, minutos, valor) {
+      const c = buscar(id);
+      if (!c) return;
+      c.recordatorios = { ...c.recordatorios, [minutos]: valor };
+      guardar();
+    },
+
+    // ---------- Conversaciones ----------
+    async conversacion(telefono) {
+      const c = db.conversaciones[telefono];
+      return c ? { telefono, nombre: c.nombre, pausadoPorHumano: Boolean(c.pausadoPorHumano), ultimoMensajePaciente: c.ultimoMensajePaciente } : null;
+    },
+    async historial(telefono, limite) { return copia(db.conversaciones[telefono]?.mensajes ?? []).slice(-limite); },
+    async agregarMensaje(telefono, role, content, nombre) {
+      const c = conv(telefono), ts = new Date().toISOString();
+      c.mensajes = [...c.mensajes, { role, content, ts }].slice(-200);
+      if (role === "user") c.ultimoMensajePaciente = ts;
+      if (nombre) c.nombre = nombre;
+      guardar();
+    },
+    async conversaciones() {
+      return Object.values(db.conversaciones)
+        .map((c) => ({ telefono: c.telefono, nombre: c.nombre, pausado: Boolean(c.pausadoPorHumano), mensajes: copia(c.mensajes.slice(-60)) }))
+        .sort((a, b) => (b.mensajes.at(-1)?.ts || "").localeCompare(a.mensajes.at(-1)?.ts || "")).slice(0, 100);
+    },
+    async pausar(telefono, pausado) { conv(telefono).pausadoPorHumano = pausado; guardar(); },
+
+    // ---------- Bitácora ----------
+    async registrarEvento(tipo, detalle) {
+      db.eventos = [{ tipo, detalle, ts: new Date().toISOString() }, ...db.eventos].slice(0, 300);
+      guardar();
+    },
+    async eventos(limite) { return copia(db.eventos.slice(0, limite)); },
+
+    async borrarTodo() { db = vacio(); guardar(); },
+  };
+}

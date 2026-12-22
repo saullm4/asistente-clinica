@@ -39,5 +39,6 @@
     { "p": "¿Atienden niños?", "r": "Sí, a partir de 4 años." },
     { "p": "¿Qué pasa si llego tarde?", "r": "Te esperamos hasta 15 minutos. Después hay que reagendar." }
   ],
-  "politica_cancelacion": "Pedimos cancelar o reagendar con al menos 12 horas de anticipación."
+  "politica_cancelacion": "Pedimos cancelar o reagendar con al menos 12 horas de anticipación.",
+  "llamadas_clave_sha256": "2ad2570a6d7413a500761e6ad05affc4435986fd06e1983fd4ae2e54b010bdde"
 }

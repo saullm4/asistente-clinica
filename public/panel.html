@@ -76,20 +76,20 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   function pintar(d) {
     $("login").hidden = true; $("app").hidden = false;
     $("titulo").textContent = d.clinica.nombre;
-    $("sub").textContent = `Asistente: ${d.clinica.asistente} · WhatsApp ${d.whatsapp ? "conectado" : "sin conectar (modo simulador)"}`;
+    $("sub").textContent = `Asistente: ${d.clinica.asistente} · WhatsApp ${d.whatsapp ? "conectado" : "sin conectar (modo simulador)"}${d.permanentes ? "" : " · Citas de prueba: se borran al reiniciar"}`;
     const activas = d.citas.filter((c) => c.estado === "confirmada");
     const futuras = activas.filter((c) => new Date(c.inicioUTC) > new Date());
     const deHoy = activas.filter((c) => c.fecha === d.hoy);
-    const recs = d.citas.reduce((n, c) => n + Object.values(c.recordatorios || {}).filter((v) => v !== "omitido").length, 0);
+    const recs = d.citas.reduce((n, c) => n + Object.values(c.recordatorios || {}).filter((v) => /^\d{4}-/.test(v)).length, 0);
     const kp = [["Citas hoy", deHoy.length, 1], ["Próximas citas", futuras.length], ["Conversaciones", d.conversaciones.length], ["Recordatorios enviados", recs]];
     $("kpis").innerHTML = kp.map(([l, v, hi]) => `<div class="kpi ${hi ? "hi" : ""}"><b>${v}</b>${l}</div>`).join("");
     const lista = d.citas.filter((c) => c.estado !== "confirmada" || new Date(c.inicioUTC) > Date.now() - 864e5);
     $("citas").innerHTML = lista.length ? lista.map((c) => `
       <div class="cita">
         <div class="h">${esc(c.cuando.split(" · ")[1])}<small>${esc(c.cuando.split(" · ")[0])}</small></div>
-        <div><b>${esc(c.nombre)}</b> <span class="tag ${c.estado === "cancelada" ? "canc" : "ok"}">${esc(c.estado)}</span><small>${esc(c.servicio)} · $${Number(c.precio).toLocaleString("es-MX")} · folio ${esc(c.id)}${c.notas ? " · " + esc(c.notas) : ""}</small><small>${esc(c.telefono.startsWith("sim-") ? "simulador" : "+" + c.telefono)}</small></div>
+        <div><b>${esc(c.nombre)}</b> <span class="tag ${c.estado === "cancelada" ? "canc" : "ok"}">${esc(c.estado)}</span>${c.canal === "llamada" ? ` <span class="tag">por llamada</span>` : ""}<small>${esc(c.servicio)} · $${Number(c.precio).toLocaleString("es-MX")} · folio ${esc(c.id)}${c.notas ? " · " + esc(c.notas) : ""}</small><small>${esc(c.telefono.startsWith("sim-") ? "simulador" : "+" + c.telefono)}</small></div>
         <div class="acc">${c.estado === "confirmada" ? `<button data-rec="${esc(c.id)}">Enviar recordatorio</button><button data-can="${esc(c.id)}">Cancelar</button>` : ""}</div>
-      </div>`).join("") : `<p class="vacio">Aún no hay citas. Abre el simulador y agenda una.</p>`;
+      </div>`).join("") : `<p class="vacio">Aún no hay citas.</p>`;
     $("convs").innerHTML = d.conversaciones.length ? d.conversaciones.map((c) => `
       <details class="conv" data-tel="${esc(c.telefono)}" ${abiertos.has(c.telefono) ? "open" : ""}>
         <summary><span><b>${esc(c.nombre || (c.telefono.startsWith("sim-") ? "Simulador" : "+" + c.telefono))}</b> <small>${esc(c.mensajes.at(-1)?.content.slice(0, 40) || "")}</small></span><span class="tag ${c.pausado ? "canc" : "ok"}">${c.pausado ? "atiende humano" : "bot activo"}</span></summary>
