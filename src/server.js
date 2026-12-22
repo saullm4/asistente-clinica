@@ -5,7 +5,8 @@ import * as db from "./db.js";
 import * as agenda from "./agenda.js";
 import * as wa from "./whatsapp.js";
 import * as recordatorios from "./recordatorios.js";
-import { responder } from "./ia.js";
+import { responder, MODEL } from "./ia.js";
+import { crearDemo } from "./demo.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -15,7 +16,10 @@ app.use(express.json({ limit: "1mb", verify: (req, _res, buf) => { req.rawBody =
 app.use(express.static(path.resolve("public")));
 
 app.get("/", (_req, res) => res.redirect("/panel.html"));
-app.get("/salud", (_req, res) => res.json({ ok: true, clinica: agenda.clinica.nombre, whatsapp: wa.configurado }));
+app.get("/salud", (_req, res) => res.json({ ok: true, clinica: agenda.clinica.nombre, whatsapp: wa.configurado, modelo: MODEL }));
+
+// ---------- Demos públicas de automatsol365.com ----------
+app.use("/api/demo", crearDemo());
 
 // ---------- Procesamiento de mensajes (uno a la vez por paciente) ----------
 const colas = new Map();

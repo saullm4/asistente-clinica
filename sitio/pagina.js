@@ -1,11 +1,28 @@
 import { NEGOCIOS } from "./negocios.js";
-import { crearConversacion, hora12, nombreDia } from "./motor.js";
-import { crearLlamada } from "./voz.js";
+import { crearConversacion } from "./motor.js";
+import { deISO, fechaISO, hora12, nombreDia } from "./horarios.js";
+import { crearLlamada } from "./llamada.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, clase, texto) => { const e = document.createElement(tag); if (clase) e.className = clase; if (texto != null) e.textContent = texto; return e; };
 const hoy = new Date();
-let clave = "clinica", conv, turno = 0;
+let clave = "clinica", conv, turno = 0, historia = [];
+
+// Servidor de la IA. Está en un plan que se duerme: se despierta al abrir la página y, mientras, contestan las reglas locales.
+const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
+const SERVIDOR = LOCAL ? "http://localhost:3000" : "https://asistente-clinica-tjam.onrender.com";
+let despierto = false;
+fetch(`${SERVIDOR}/salud`, { mode: "no-cors" }).then(() => { despierto = true; }).catch(() => {});
+
+async function preguntar(tipo, datos, espera) {
+  if (!despierto) throw new Error("El servidor está despertando");
+  const r = await fetch(`${SERVIDOR}/api/demo/${tipo}`, {
+    method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(espera),
+    body: JSON.stringify({ negocio: clave, hoy: fechaISO(hoy), ...datos }),
+  });
+  if (!r.ok) throw new Error(`Servidor: ${r.status}`);
+  return r.json();
+}
 
 function chips(caja, textos, alElegir) {
   caja.replaceChildren(...textos.map((t) => { const b = el("button", "", t); b.type = "button"; b.onclick = () => alElegir(t); return b; }));
@@ -21,19 +38,35 @@ function burbuja(clase, texto) {
 }
 function mostrar(r) {
   burbuja("de", r.texto);
+  historia.push({ de: "negocio", texto: r.texto });
   if (r.aviso) burbuja("sistema", r.aviso);
   chips($("rapidas"), r.rapidas, decir);
   mensajes.scrollTop = mensajes.scrollHeight;
   if (r.cita || r.cancelada) pintarAgenda(r.cita);
 }
-function decir(texto) {
+async function decir(texto) {
   if (!texto.trim() || mensajes.querySelector(".escribe")) return;
   burbuja("yo", texto);
+  historia.push({ de: "cliente", texto });
   $("rapidas").replaceChildren();
   const espera = burbuja("de escribe", "");
   espera.append(el("i"), el("i"), el("i"));
-  const mio = turno, r = conv.responder(texto);
-  setTimeout(() => { if (mio !== turno) return; espera.remove(); mostrar(r); }, 650);
+  const mio = turno, respaldo = conv.responder(texto); // las reglas llevan la misma conversación por si la IA falla
+  let r;
+  try {
+    const j = await preguntar("chat", { mensajes: historia.slice(-10) }, 9000);
+    r = {
+      texto: j.texto, rapidas: j.sugerencias, cancelada: j.accion === "cancelar",
+      cita: j.cita && { ...j.cita, dia: deISO(j.cita.fecha) },
+      aviso: j.accion === "persona" ? "Una persona del equipo recibió el aviso" : null,
+    };
+  } catch {
+    r = respaldo;
+    await new Promise((listo) => setTimeout(listo, 500));
+  }
+  if (mio !== turno) return;
+  espera.remove();
+  mostrar(r);
 }
 $("enviar").onsubmit = (e) => {
   e.preventDefault();
@@ -45,6 +78,7 @@ $("reiniciar").onclick = () => reiniciarChat();
 function reiniciarChat() {
   turno++;
   conv = crearConversacion(NEGOCIOS[clave], hoy);
+  historia = [];
   mensajes.replaceChildren();
   mostrar(conv.saludo());
   pintarAgenda();
@@ -82,11 +116,11 @@ function pintarAgenda(cita) {
 }
 
 // Voz
-const llamada = crearLlamada({ $, el, chips, crear: () => crearConversacion(NEGOCIOS[clave], hoy), negocio: () => NEGOCIOS[clave] });
+const llamada = crearLlamada({ $, el, preguntar, hoy, negocio: () => ({ clave, ...NEGOCIOS[clave] }), alAgendar: pintarAgenda });
 
 // Selector de negocio, compartido por las dos demos
 document.querySelectorAll(".giros").forEach((g) => g.append(...Object.entries(NEGOCIOS).map(([k, n]) => {
-  const b = el("button", "", n.tipo); b.type = "button"; b.dataset.giro = k; b.onclick = () => elegir(k); return b;
+  const b = el("button", "", g.closest(".llamada") ? n.tipo.split(" ")[0] : n.tipo); b.type = "button"; b.dataset.giro = k; b.onclick = () => elegir(k); return b;
 })));
 function elegir(k) {
   clave = k;

@@ -42,7 +42,7 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 
 ## Costos de IA
 
-Por defecto usa `claude-opus-5-5` con esfuerzo `low`. Para gastar mucho menos por conversación, cambia `CLAUDE_MODEL=claude-haiku-5-5` en `.env` y prueba que la calidad te convenza. El servidor imprime los tokens de cada respuesta para que calcules el costo real.
+El WhatsApp usa `claude-haiku-5-5` con esfuerzo `low`. Para cambiarlo, pon otro modelo en `CLAUDE_MODEL` (en Render, en Environment). `/salud` dice cuál está activo y el servidor imprime los tokens de cada respuesta.
 
 ## Notas para producción
 
@@ -54,4 +54,8 @@ Por defecto usa `claude-opus-5-5` con esfuerzo `low`. Para gastar mucho menos po
 
 La carpeta `sitio/` es la página pública, en HTML y CSS sin compilar. Se publica en Render como **Static Site** aparte del bot, para que no se duerma: Build Command `echo listo`, Publish Directory `sitio`.
 
-Las demos de la página (`sitio/motor.js` y `sitio/voz.js`) funcionan en el navegador y no gastan crédito. La llamada en vivo con ElevenLabs está preparada pero apagada: se activa con `EN_VIVO` en `sitio/voz.js`. `sitio/voz-sdk.js` es `@elevenlabs/client` 1.44.1 (licencia MIT) empaquetado con esbuild.
+Las demos usan Claude Haiku a través del bot (`src/demo.js`, rutas `/api/demo/chat` y `/api/demo/voz`), con topes por visitante y por día (`DEMO_POR_HORA`, `DEMO_POR_DIA`). Si el servidor está dormido o llega al tope, contestan las reglas locales de `sitio/motor.js` y `sitio/telefono.js`.
+
+La llamada no genera voz en vivo. `sitio/frases.js` tiene todo lo que Sofía sabe decir y cada frase está grabada una sola vez en `sitio/voz/` (ElevenLabs, voz Itzel). El navegador convierte la voz en texto, Haiku solo elige qué contestar y `sitio/telefono.js` arma la respuesta con las grabaciones. Si cambias un texto, vuelve a grabar ese archivo.
+
+Para probar en tu computadora: `DEMO_ORIGENES=http://localhost:8099 npm start` y, en otra terminal, `python3 -m http.server 8099 -d sitio`.
