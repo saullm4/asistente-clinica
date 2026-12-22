@@ -1,93 +1,26 @@
-// Conversación guiada de las demos. No usa red ni guarda nada: todo pasa en el navegador.
-const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
-const NUM = { un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12 };
-const NUMS = Object.keys(NUM).join("|");
-
-export const normal = (t) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
-
-export function hora12(m) {
-  const h = Math.floor(m / 60), min = String(m % 60).padStart(2, "0");
-  return `${h % 12 || 12}:${min} ${h < 12 ? "a.m." : "p.m."}`;
-}
-const enDias = (base, n) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
-export function nombreDia(fecha, hoy) {
-  const n = Math.round((enDias(fecha, 0) - enDias(hoy, 0)) / 864e5);
-  const largo = `${DIAS[fecha.getDay()]} ${fecha.getDate()}`;
-  return n === 1 ? `mañana, ${largo}` : `el ${largo}`;
-}
+// Respaldo del chat: contesta con reglas, sin red, si el servidor de la IA no responde.
+import { DIAS, normal, hora12, nombreDia, diasAbiertos, recursoLibre as libreEn, sugerir as sugerirEn, leer as leerDatos } from "./horarios.js";
 
 export function crearConversacion(neg, hoy = new Date()) {
-  const abiertos = [];
-  for (let n = 1; abiertos.length < 3; n++) if (enDias(hoy, n).getDay() !== neg.cerrado) abiertos.push(enDias(hoy, n));
+  const abiertos = diasAbiertos(neg, hoy, 3);
 
   let datos = {}, cita = null, activo = false, paso = null, turno = null, opciones = [];
 
   const dura = () => datos.servicio?.dura || neg.dura || 45;
-  const ocupados = () => neg.ocupado.map(([r, ini, d]) => [r, ini, ini + d]);
-  const recursoLibre = (ini) => {
-    if (ini < neg.abre || ini + dura() > neg.cierra) return -1;
-    return neg.recursos.findIndex((_, r) => !ocupados().some(([rr, a, b]) => rr === r && ini < b && ini + dura() > a));
-  };
-  const libres = () => {
-    const l = [];
-    for (let m = neg.abre; m < neg.cierra; m += 30) if (recursoLibre(m) >= 0) l.push(m);
-    return l;
-  };
-  const sugerir = (cerca) => {
-    let l = libres();
-    if (turno === "manana") l = l.filter((m) => m < 720).concat(l.filter((m) => m >= 720));
-    if (turno === "tarde") l = l.filter((m) => m >= 720 && m < 1140).concat(l.filter((m) => m < 720));
-    if (turno === "noche") l = l.filter((m) => m >= 1140).concat(l.filter((m) => m < 1140).reverse());
-    if (cerca != null) return [...l].sort((a, b) => Math.abs(a - cerca) - Math.abs(b - cerca)).slice(0, 3).sort((a, b) => a - b);
-    const grupo = turno ? l.slice(0, 5) : l;
-    return [...new Set([0, 0.45, 0.85].map((f) => grupo[Math.floor(f * grupo.length)]))].sort((a, b) => a - b);
-  };
+  const recursoLibre = (ini) => libreEn(neg, ini, dura());
+  const sugerir = (cerca) => sugerirEn(neg, dura(), { turno, cerca });
 
   function leer(t) {
-    let x = ` ${t} `;
-    const s = neg.servicios?.find((v) => v.claves.some((c) => x.includes(c)));
-    if (s) datos.servicio = s;
+    const d = leerDatos(t, neg, hoy, paso);
     let aviso = null;
-
-    if (neg.personas) {
-      const con = x.match(new RegExp(`\\b(\\d+|${NUMS}) (personas?|comensales|adultos)\\b`)) || x.match(new RegExp(`\\b(?:mesa|reserv\\w*|somos)(?: \\w+)?(?: para)? (\\d+|${NUMS})\\b`));
-      const solo = paso === "personas" && x.match(new RegExp(`\\b(\\d+|${NUMS})\\b`));
-      const p = con || solo;
-      if (p) {
-        const n = NUM[p[1]] || Number(p[1]);
-        x = x.replace(p[0], " ");
-        if (n > neg.personas) aviso = `Para más de ${neg.personas} personas te atiende alguien del equipo. Ya le avisé. ¿Quieres apartar mientras una mesa más chica?`;
-        else if (n > 0) datos.personas = n;
-      }
-    }
-
-    const tm = x.match(/(?:por|en|de) la (manana|tarde|noche)/);
-    if (tm) turno = tm[1];
-    const sinTurno = x.replace(/(?:por|en|de) la manana/g, " ");
-    let dia = null;
-    if (/\bpasado manana\b/.test(sinTurno)) dia = enDias(hoy, 2);
-    else if (/\bmanana\b/.test(sinTurno)) dia = enDias(hoy, 1);
-    else if (/\bhoy\b/.test(sinTurno)) aviso = "Para hoy ya no me quedan lugares. ¿Qué otro día te acomoda?";
-    else {
-      const i = DIAS.findIndex((d) => new RegExp(`\\b${normal(d)}\\b`).test(sinTurno));
-      if (i >= 0) dia = enDias(hoy, (i - hoy.getDay() + 7) % 7 || 7);
-    }
-    if (dia) {
-      if (dia.getDay() === neg.cerrado) aviso = `El ${DIAS[neg.cerrado]} no abrimos. ¿Qué otro día te acomoda?`;
-      else datos.dia = dia;
-    }
-
-    const conA = x.match(new RegExp(`\\b(?:a las?|las) (\\d{1,2}|${NUMS})(?::(\\d{2})| y (media|cuarto))?`));
-    const exacta = x.match(/\b(\d{1,2}):(\d{2})\b/) || x.match(/\b(\d{1,2})()() ?(?:am|pm|a\.m|p\.m|hrs|horas)\b/);
-    const suelta = paso === "hora" && x.match(new RegExp(`\\b(\\d{1,2}|${NUMS})(?::(\\d{2})| y (media|cuarto))?\\b`));
-    const m = conA || exacta || suelta;
-    if (m) {
-      let h = NUM[m[1]] || Number(m[1]);
-      const min = m[3] === "media" ? 30 : m[3] === "cuarto" ? 15 : Number(m[2] || 0);
-      const pm = /p\.? ?m|tarde|noche/.test(x), am = /a\.? ?m\b|de la manana/.test(x);
-      if (h < 12 && (pm || (!am && h * 60 + min < neg.abre))) h += 12;
-      if (h < 24 && min < 60) datos.pedida = h * 60 + min;
-    }
+    if (d.servicio) datos.servicio = d.servicio;
+    if (d.personas > neg.personas) aviso = `Para más de ${neg.personas} personas te atiende alguien del equipo. Ya le avisé. ¿Quieres apartar mientras una mesa más chica?`;
+    else if (d.personas > 0) datos.personas = d.personas;
+    if (d.turno) turno = d.turno;
+    if (d.hoy) aviso = "Para hoy ya no me quedan lugares. ¿Qué otro día te acomoda?";
+    if (d.dia?.getDay() === neg.cerrado) aviso = `El ${DIAS[neg.cerrado]} no abrimos. ¿Qué otro día te acomoda?`;
+    else if (d.dia) datos.dia = d.dia;
+    if (d.hora != null) datos.pedida = d.hora;
     return aviso;
   }
 

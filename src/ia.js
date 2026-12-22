@@ -4,7 +4,7 @@ import * as db from "./db.js";
 import * as agenda from "./agenda.js";
 
 const client = new Anthropic(); // usa ANTHROPIC_API_KEY del entorno
-const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
+export const MODEL = process.env.CLAUDE_MODEL || "claude-haiku-5-5";
 const EFFORT = process.env.CLAUDE_EFFORT || "low"; // low = rápido y barato, ideal para chat
 // Respaldo automático del servidor si el modelo rechaza una petición (solo en modelos que lo soportan).
 const CON_RESPALDO = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"].includes(MODEL);

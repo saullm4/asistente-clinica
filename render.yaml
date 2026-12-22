@@ -14,7 +14,7 @@ services:
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: CLAUDE_MODEL
-        value: claude-opus-5-5
+        value: claude-haiku-5-5
       - key: CLAUDE_EFFORT
         value: low
       - key: WA_TOKEN

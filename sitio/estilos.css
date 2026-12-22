@@ -77,29 +77,31 @@ nav .opc:hover{text-decoration:underline}
 .bloque.nueva{background:#fff;color:#000;font-weight:650;animation:entra .5s;overflow:visible;z-index:1;min-width:max-content}
 @keyframes entra{from{transform:translateY(-22px);opacity:0}}
 
-.voz{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,520px);gap:clamp(32px,6vw,96px);align-items:center}
-.voz .texto{display:grid;gap:22px}
-.voz .giros{margin:0;max-width:480px;background:#dedede}
-.llamada{background:var(--negro);color:#fff;border-radius:28px;padding:28px 24px 24px;display:flex;flex-direction:column;gap:18px;min-height:500px}
+.voz{display:grid;justify-items:center}
+.llamada{background:var(--negro);color:#fff;border-radius:44px;padding:20px 20px 40px;width:100%;max-width:400px;min-height:640px;display:grid;grid-template-rows:auto auto 1fr auto;gap:40px;box-shadow:0 40px 80px -40px #0009}
+.llamada .giros{margin:0;background:var(--carbon);border-radius:24px}
+.llamada .giros button{border-radius:20px;color:var(--claro);font-size:14px}
+.llamada .giros button[aria-pressed=true]{background:#3a3a3a;color:#fff;box-shadow:none}
+.activa .giros{visibility:hidden}
 .quien{text-align:center;display:grid;gap:4px}
-.quien b{font-size:24px;font-weight:500;letter-spacing:-.015em}
-.quien span{color:var(--claro);font-size:15px;font-variant-numeric:tabular-nums}
-.onda{display:flex;align-items:center;justify-content:center;gap:5px;height:76px}
+.quien b{font-size:30px;line-height:1.15;font-weight:400;letter-spacing:-.015em}
+.quien span{color:var(--claro);font-size:17px;min-height:1.55em;font-variant-numeric:tabular-nums}
+.onda{display:flex;align-items:center;justify-content:center;gap:5px;height:120px;align-self:center}
 .onda i{width:4px;height:100%;border-radius:4px;background:#fff;transform:scaleY(var(--q));opacity:.45}
 .habla .onda i{opacity:1;animation:onda .55s infinite alternate ease-in-out;animation-delay:var(--d)}
 .oye .onda i{opacity:.9;animation:onda 1.4s infinite alternate ease-in-out;animation-delay:var(--d)}
 @keyframes onda{from{transform:scaleY(.12)}to{transform:scaleY(var(--a))}}
-.dicho{flex:1;max-height:190px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;font-size:17px;line-height:1.45}
-.dicho p.cliente{color:var(--claro)}
-.dicho small{display:block;font-size:13px;color:var(--claro)}
-.llamada .rapidas{padding:0;justify-content:center}
-.llamada .rapidas button{border-color:#6d6d6d}
-.llamada .rapidas button:hover{background:#fff;color:#000}
-.controles{display:flex;gap:12px;justify-content:center}
-.controles button{flex:1;max-width:240px;min-height:52px;border-radius:999px;border:1px solid #fff;background:#fff;color:#000;font-weight:650}
-.controles #hablar{background:none;color:#fff}
-.controles #hablar[aria-pressed=true]{background:#474747}
-.controles .colgar{background:#474747;border-color:#474747;color:#fff}
+.controles{display:flex;gap:28px;justify-content:center}
+.controles button{width:76px;height:76px;border-radius:50%;border:0;display:grid;place-items:center;background:#fff;color:#000}
+.controles button:hover{background:var(--linea)}
+.controles svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#llamar svg{fill:currentColor;stroke:none;transition:transform .25s}
+#llamar.colgar svg{transform:rotate(135deg)}
+#silenciar{background:#333;color:#fff}
+#silenciar:hover{background:#444}
+#silenciar .raya{display:none}
+#silenciar[aria-pressed=true] .raya{display:block}
+#silenciar[aria-pressed=true]{background:#fff;color:#000}
 
 .giro{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr) 220px;gap:12px 48px;align-items:start;padding:30px 0;border-top:1px solid var(--negro)}
 #negocios h2{margin-bottom:48px}
@@ -130,11 +132,11 @@ footer .nota{flex-basis:100%}
 .lectura p+p{margin-top:12px}
 
 @media(max-width:900px){
-.portada,.voz,.contacto,.preguntas{grid-template-columns:minmax(0,1fr)}
+.portada,.contacto,.preguntas{grid-template-columns:minmax(0,1fr)}
 .giro{grid-template-columns:minmax(0,1fr)}
 ol{grid-template-columns:minmax(0,1fr)}
 nav .opc{display:none}
-.demo,.llamada{width:100%;max-width:560px}
+.demo{width:100%;max-width:560px}
 }
 @media(max-width:480px){.portada .texto p{font-size:18px}.ventana{height:500px}.carril{grid-template-columns:74px minmax(0,1fr)}.giros button{font-size:14px;padding:6px 6px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before{animation:none!important}}
