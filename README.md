@@ -53,3 +53,5 @@ Por defecto usa `claude-opus-5-5` con esfuerzo `low`. Para gastar mucho menos po
 ## Página del negocio (automatsol365.com)
 
 La carpeta `sitio/` es la página pública, en HTML y CSS sin compilar. Se publica en Render como **Static Site** aparte del bot, para que no se duerma: Build Command `echo listo`, Publish Directory `sitio`.
+
+Las demos de la página (`sitio/motor.js` y `sitio/voz.js`) funcionan en el navegador y no gastan crédito. La llamada en vivo con ElevenLabs está preparada pero apagada: se activa con `EN_VIVO` en `sitio/voz.js`. `sitio/voz-sdk.js` es `@elevenlabs/client` 1.44.1 (licencia MIT) empaquetado con esbuild.
