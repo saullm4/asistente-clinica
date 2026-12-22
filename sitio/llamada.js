@@ -5,12 +5,15 @@ import { crearTelefonista } from "./telefono.js";
 
 const Reconocer = window.SpeechRecognition || window.webkitSpeechRecognition;
 const TOPE = 180; // segundos
+// Al cerrar el micrófono, el celular tarda un momento en regresar el volumen normal. Si Sofía empieza antes, se oye bajita y con un clic.
+const ASENTAR = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 450 : 120; // ms
 const ESPERAS = ["espere1", "espere2", "espere3"];
 
 export function crearLlamada({ $, el, preguntar, negocio, hoy, alAgendar }) {
   const caja = $("llamada"), estado = $("voz-estado"), boton = $("llamar"), silenciar = $("silenciar");
   const pistas = new Map(); // grabaciones ya descargadas
   let audio = null, sesion = 0, reloj = 0, tono = null, oido = null, sonando = [], mudo = false;
+  let salida = null, fondo = null, cerroOido = 0;
 
   document.querySelector(".onda").append(...Array.from({ length: 27 }, (_, i) => {
     const b = el("i"), a = 0.3 + 0.7 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.31));
@@ -19,6 +22,26 @@ export function crearLlamada({ $, el, preguntar, negocio, hoy, alAgendar }) {
   }));
   const modo = (m) => { for (const x of ["habla", "oye"]) caja.classList.toggle(x, m === x); };
   const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // ---- Salida ----
+  // Una sola salida abierta durante toda la llamada, con un fondo inaudible: si el audio se apaga y se prende en cada frase, se oye.
+  function abrirSalida() {
+    salida = audio.createGain();
+    salida.connect(audio.destination);
+    fondo = audio.createBufferSource();
+    const b = audio.createBuffer(1, audio.sampleRate, audio.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() - 0.5) * 0.0002;
+    fondo.buffer = b; fondo.loop = true;
+    fondo.connect(salida); fondo.start();
+  }
+  function cerrarSalida() {
+    if (!salida) return;
+    const g = salida, f = fondo, t = audio.currentTime;
+    salida = fondo = null;
+    // Baja en un instante en vez de cortar en seco.
+    g.gain.setValueAtTime(1, t); g.gain.linearRampToValueAtTime(0, t + 0.04);
+    setTimeout(() => { f.stop(); g.disconnect(); }, 80);
+  }
 
   // ---- Grabaciones ----
   function pista(id, clave) {
@@ -38,25 +61,28 @@ export function crearLlamada({ $, el, preguntar, negocio, hoy, alAgendar }) {
   async function decir(ids, mia) {
     const partes = (await Promise.allSettled(ids.map((id) => pista(id, negocio().clave)))).filter((r) => r.status === "fulfilled").map((r) => r.value);
     if (mia !== sesion || !partes.length) return;
+    const falta = cerroOido + ASENTAR - performance.now();
+    if (falta > 0) await dormir(falta);
+    if (audio.state !== "running") await Promise.race([audio.resume().catch(() => {}), dormir(1000)]); // el celular lo pausa a veces al usar el micrófono
+    if (mia !== sesion) return;
     modo("habla");
     let t = audio.currentTime + 0.04;
     sonando = partes.map((b) => {
       const s = audio.createBufferSource();
-      s.buffer = b; s.connect(audio.destination); s.start(t);
+      s.buffer = b; s.connect(salida); s.start(t);
       t += b.duration + 0.1;
       return s;
     });
     await new Promise((listo) => { sonando.at(-1).onended = listo; });
     if (mia === sesion) modo("");
   }
-  const callar = () => { sonando.forEach((s) => { try { s.stop(); } catch { /* ya terminó */ } }); sonando = []; };
 
   function timbrar() {
     const g = audio.createGain(), o = audio.createOscillator(), t = audio.currentTime;
     o.frequency.value = 425;
     g.gain.value = 0;
     for (const i of [0, 2]) { g.gain.setTargetAtTime(0.07, t + i, 0.02); g.gain.setTargetAtTime(0, t + i + 1, 0.02); }
-    o.connect(g).connect(audio.destination);
+    o.connect(g).connect(salida);
     o.start(); o.stop(t + 3.2);
     tono = o;
   }
@@ -76,7 +102,7 @@ export function crearLlamada({ $, el, preguntar, negocio, hoy, alAgendar }) {
         pausa = setTimeout(() => r.stop(), 1100); // ya terminó de hablar
       };
       r.onerror = (e) => { if (["not-allowed", "service-not-allowed", "audio-capture"].includes(e.error)) fallo = true; };
-      r.onend = () => { clearTimeout(limite); clearTimeout(pausa); if (oido === r) oido = null; listo(fallo ? null : texto.trim()); };
+      r.onend = () => { clearTimeout(limite); clearTimeout(pausa); if (oido === r) oido = null; cerroOido = performance.now(); listo(fallo ? null : texto.trim()); };
       modo("oye");
       try { r.start(); } catch { fallo = true; r.onend(); }
     });
@@ -104,6 +130,8 @@ export function crearLlamada({ $, el, preguntar, negocio, hoy, alAgendar }) {
     audio ||= new (window.AudioContext || window.webkitAudioContext)();
     try { navigator.audioSession.type = "play-and-record"; } catch { /* solo existe en Safari */ }
     audio.resume();
+    cerrarSalida(); abrirSalida();
+    cerroOido = 0;
     boton.classList.add("colgar");
     boton.setAttribute("aria-label", "Colgar");
     mudo = false; pintarMudo(); silenciar.hidden = false;
@@ -154,7 +182,7 @@ export function crearLlamada({ $, el, preguntar, negocio, hoy, alAgendar }) {
     sesion++;
     clearInterval(reloj);
     try { tono?.stop(); } catch { /* ya terminó */ }
-    callar();
+    if (salida) { cerrarSalida(); const s = sonando; sonando = []; setTimeout(() => s.forEach((x) => { try { x.stop(); } catch { /* ya terminó */ } }), 80); }
     oido?.abort(); oido = null;
     modo("");
     caja.classList.remove("activa");
