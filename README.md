@@ -76,6 +76,10 @@ Para un cliente nuevo: genera una clave propia, guárdala en ElevenLabs, pon su 
 node -e 'const c=require("crypto"),k=c.randomBytes(32).toString("base64url");console.log("clave:",k,"\nhuella:",c.createHash("sha256").update(k).digest("hex"))'
 ```
 
+### Cartesia
+
+Usa las mismas rutas con una sola herramienta (`agenda_clinica`, URL `/api/llamadas/{accion}`). Su clave va aparte de la de ElevenLabs: Render genera `LLAMADAS_CLAVE_CARTESIA` con el Blueprint (si la pones a mano, mínimo 20 caracteres); copia ese valor de Environment y pégalo como **Bearer token** en la herramienta, en https://play.cartesia.ai/tools. Para quitarle el acceso, cambia el valor.
+
 ## Pruebas
 
 `npm test` enciende el servidor real y prueba las llamadas. Para probar también PostgreSQL: `DATABASE_URL_PRUEBAS=postgres://… npm test` (**borra** lo que haya en esa base).

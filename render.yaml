@@ -33,3 +33,6 @@ services:
         value: "1440,120"
       - key: PANEL_CLAVE
         generateValue: true
+      # La crea Render sola; se copia como Bearer token a la herramienta de Cartesia (ver README, "Cartesia").
+      - key: LLAMADAS_CLAVE_CARTESIA
+        generateValue: true

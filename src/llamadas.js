@@ -1,4 +1,4 @@
-// Lo que la asistente de voz (ElevenLabs) puede hacer con la agenda durante una llamada.
+// Lo que la asistente de voz (ElevenLabs o Cartesia) puede hacer con la agenda durante una llamada.
 // Cada ruta es una herramienta del agente; las definiciones están en agente/agente.js.
 import crypto from "node:crypto";
 import express from "express";
@@ -7,11 +7,18 @@ import * as db from "./db.js";
 import { normalizarTelefono } from "./telefonos.js";
 import { puedeRecordarA } from "./recordatorios.js";
 
-// Aquí solo vive la huella (SHA-256) de la clave; la clave completa está guardada como secreto en ElevenLabs.
+// ElevenLabs: aquí solo vive la huella (SHA-256) de su clave; la clave completa está guardada como secreto allá.
 const HUELLA = process.env.LLAMADAS_CLAVE_SHA256 || agenda.clinica.llamadas_clave_sha256 || "";
-function autorizada(clave) {
-  if (!/^[0-9a-f]{64}$/.test(HUELLA) || !clave) return false;
-  return crypto.timingSafeEqual(crypto.createHash("sha256").update(clave).digest(), Buffer.from(HUELLA, "hex"));
+// Cartesia: Render genera la clave en LLAMADAS_CLAVE_CARTESIA y se copia a la herramienta. Sin ella, o si es corta, no entra nadie por ahí.
+const CLAVE_CARTESIA = (process.env.LLAMADAS_CLAVE_CARTESIA || "").trim();
+const huella = (clave) => crypto.createHash("sha256").update(clave).digest();
+const HUELLAS = [
+  ...(/^[0-9a-f]{64}$/.test(HUELLA) ? [Buffer.from(HUELLA, "hex")] : []),
+  ...(CLAVE_CARTESIA.length >= 20 ? [huella(CLAVE_CARTESIA)] : []),
+];
+function autorizada(req) {
+  const clave = req.get("x-clave-llamadas") || /^Bearer\s+(\S+)$/i.exec(req.get("authorization") || "")?.[1];
+  return Boolean(clave) && HUELLAS.some((h) => crypto.timingSafeEqual(huella(clave), h));
 }
 
 const limpio = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -83,7 +90,7 @@ async function dejarRecado(b) {
 
 export function crearLlamadas() {
   const rutas = express.Router();
-  rutas.use((req, res, next) => (autorizada(req.get("x-clave-llamadas")) ? next() : res.sendStatus(401)));
+  rutas.use((req, res, next) => (autorizada(req) ? next() : res.sendStatus(401)));
   const herramienta = (ruta, tarea) => rutas.post(ruta, async (req, res) => {
     try {
       const r = await tarea(req.body || {});
