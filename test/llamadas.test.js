@@ -117,3 +117,25 @@ for (const [nombre, env] of [["archivo", {}], ["PostgreSQL", { DATABASE_URL: BAS
 test("si la base de datos no responde, el servidor no arranca", async () => {
   await assert.rejects(encender({ DATABASE_URL: "postgres://nadie@127.0.0.1:1/nada" }), /No se pudo conectar/);
 });
+
+describe("clave de Cartesia", () => {
+  const CARTESIA = "clave-larga-de-prueba-para-cartesia";
+  const con = (clave) => ({ authorization: `Bearer ${clave}` });
+
+  test("abre la agenda sin quitarle el acceso a ElevenLabs", async () => {
+    const s = await encender({ LLAMADAS_CLAVE_CARTESIA: CARTESIA });
+    try {
+      const pide = { servicio: "Consulta de valoración", fecha: manana(3) };
+      assert.equal((await s.pedir("/api/llamadas/horarios", pide, con(CARTESIA))).status, 200);
+      assert.equal((await s.pedir("/api/llamadas/horarios", pide, con("otra"))).status, 401);
+      assert.ok((await s.llamada("horarios", pide)).horarios);
+    } finally { await s.apagar(); }
+  });
+
+  test("vacía o demasiado corta no abre nada", async () => {
+    for (const clave of ["", "corta"]) {
+      const s = await encender({ LLAMADAS_CLAVE_CARTESIA: clave });
+      try { assert.equal((await s.pedir("/api/llamadas/buscar", {}, con(clave))).status, 401); } finally { await s.apagar(); }
+    }
+  });
+});
