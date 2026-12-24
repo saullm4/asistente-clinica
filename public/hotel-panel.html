@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Solicitudes · Nuevo Hotel Alameda</title>
+<style>
+  :root { --fondo: #f4f1ea; --hoja: #fffdf8; --tinta: #23312b; --suave: #5d6b63; --verde: #1f5c46; --rojo: #a8322a; --linea: #d8d3c6; }
+  * { box-sizing: border-box; min-width: 0; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--fondo); color: var(--tinta); font: 16px/1.5 system-ui, sans-serif; }
+  main, form { max-width: 820px; margin: 0 auto; padding: 24px 20px 64px; }
+  form { max-width: 380px; padding-top: 18vh; display: grid; gap: 12px; }
+  h1, h2 { font-family: Georgia, serif; font-weight: 600; line-height: 1.2; margin: 0; }
+  h1 { font-size: 28px; } h2 { font-size: 21px; margin: 32px 0 4px; }
+  header { display: flex; gap: 12px; justify-content: space-between; align-items: start; }
+  header button { flex: none; }
+  p { margin: 0; color: var(--suave); }
+  .aviso { color: var(--rojo); }
+  article { padding: 18px 0; border-bottom: 1px solid var(--linea); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 20px; align-items: start; }
+  article h3 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+  article p { overflow-wrap: anywhere; }
+  .datos { color: var(--tinta); }
+  .novedad { font-weight: 600; color: var(--verde); }
+  .novedad.roja { color: var(--rojo); }
+  .botones { display: grid; gap: 8px; width: 160px; }
+  button, .boton, input { font: inherit; min-height: 44px; border-radius: 8px; }
+  input { font-size: 16px; padding: 10px 12px; border: 1px solid var(--suave); background: var(--hoja); }
+  button, .boton { display: grid; place-items: center; padding: 8px 14px; border: 1px solid var(--verde); background: none; color: var(--verde); font-weight: 600; font-size: 15px; text-decoration: none; cursor: pointer; }
+  .fuerte { background: var(--verde); color: #fff; }
+  :focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
+  @media (max-width: 560px) { article { grid-template-columns: minmax(0, 1fr); gap: 10px; } .botones { width: auto; grid-template-columns: 1fr 1fr 1fr; } button, .boton { padding: 8px; font-size: 14px; } }
+</style>
+</head>
+<body>
+<form id="entrar" hidden>
+  <h1>Solicitudes del hotel</h1>
+  <label for="clave">Clave del panel</label>
+  <input id="clave" type="password" autocomplete="current-password" required>
+  <button class="fuerte">Entrar</button>
+  <p id="falla" class="aviso" role="alert"></p>
+</form>
+<main id="app" hidden>
+  <header><div><h1>Nuevo Hotel Alameda</h1><p id="resumen" role="status"></p></div><button id="salir" type="button">Salir</button></header>
+  <h2>Por atender</h2><div id="pendientes"></div>
+  <h2>Atendidas</h2><div id="atendidas"></div>
+</main>
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const GUARDADA = "hotel-panel-clave";
+  let clave = localStorage.getItem(GUARDADA) || "";
+  const el = (tag, props = {}, ...hijos) => { const e = Object.assign(document.createElement(tag), props); e.append(...hijos); return e; };
+  const cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+
+  async function api(ruta, cuerpo) {
+    const r = await fetch("/api/hotel/panel" + ruta, { method: cuerpo ? "POST" : "GET", headers: { "x-clave": clave, "content-type": "application/json" }, body: cuerpo && JSON.stringify(cuerpo) });
+    if (r.status === 401) { pedirClave(clave ? "Esa clave no es correcta." : ""); throw new Error("401"); }
+    if (!r.ok) throw new Error(r.status);
+    return r.json();
+  }
+  function pedirClave(mensaje = "") { localStorage.removeItem(GUARDADA); clave = ""; $("app").hidden = true; $("entrar").hidden = false; $("falla").textContent = mensaje; }
+
+  const NOVEDAD = { nueva: "Nueva solicitud", cambio: "El huésped pidió un cambio", "cancelación": "El huésped canceló" };
+  function ficha(s) {
+    const tel = s.telefono.replace(/^52(?=\d{10}$)/, ""), bonito = tel.length === 10 ? tel.replace(/(..)(....)(....)/, "$1 $2 $3") : "+" + tel;
+    const info = el("div", {},
+      el("p", { className: `novedad${s.estado === "cancelada" ? " roja" : ""}`, textContent: s.tipo === "recado" ? "Recado" : NOVEDAD[s.novedad] }),
+      el("h3", { textContent: s.nombre || "Sin nombre" }));
+    const linea = (textContent, className = "") => info.append(el("p", { textContent, className }));
+    if (s.tipo === "recado") linea(s.mensaje, "datos");
+    else {
+      linea(`Llega el ${s.llega} de ${s.llegada.slice(0, 4)} y sale el ${s.sale}, ${cuantos(s.noches, "noche", "noches")}`, "datos");
+      linea(`${cuantos(s.personas, "persona", "personas")}, ${cuantos(s.habitaciones, "habitación", "habitaciones")}, ${s.cama}`, "datos");
+      if (s.antes && s.novedad === "cambio") linea(s.antes);
+      if (s.notas) linea(`Notas: ${s.notas}`);
+    }
+    linea(`${bonito}, ${new Date(s.actualizada).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`);
+    const marcar = el("button", { type: "button", className: s.atendida ? "" : "fuerte", textContent: s.atendida ? "Reabrir" : "Ya la atendí" });
+    marcar.onclick = async () => { marcar.disabled = true; try { await api(`/${s.id}/atendida`, { atendida: !s.atendida }); } catch { marcar.disabled = false; } cargar(); };
+    return el("article", {}, info, el("div", { className: "botones" }, marcar,
+      el("a", { className: "boton", href: `tel:+${s.telefono}`, textContent: "Llamar" }),
+      el("a", { className: "boton", href: `https://wa.me/${s.telefono}`, target: "_blank", rel: "noopener", textContent: "WhatsApp" })));
+  }
+  let ultimo = "";
+  function pintar(d) {
+    $("entrar").hidden = true; $("app").hidden = false;
+    const texto = JSON.stringify(d);
+    if (texto === ultimo) return; // sin cambios no se repinta, para no mover lo que se está leyendo
+    ultimo = texto;
+    const faltan = d.solicitudes.filter((s) => !s.atendida), listas = d.solicitudes.filter((s) => s.atendida);
+    document.title = `${faltan.length ? `(${faltan.length}) ` : ""}Solicitudes · Nuevo Hotel Alameda`;
+    $("resumen").textContent = `${cuantos(faltan.length, "solicitud por atender", "solicitudes por atender")}${d.permanentes ? "" : ". Modo de prueba: se borran al reiniciar"}`;
+    $("pendientes").replaceChildren(...(faltan.length ? faltan.map(ficha) : [el("p", { textContent: "Todo está atendido. Aquí aparecen las llamadas nuevas." })]));
+    $("atendidas").replaceChildren(...(listas.length ? listas.map(ficha) : [el("p", { textContent: "Todavía no hay ninguna." })]));
+  }
+  async function cargar() {
+    if (!clave) return;
+    try { pintar(await api("")); } catch (e) { if (e.message !== "401") { ultimo = ""; $("resumen").textContent = "Sin conexión. Se vuelve a intentar solo."; } }
+  }
+  $("entrar").onsubmit = (e) => { e.preventDefault(); clave = $("clave").value.trim(); localStorage.setItem(GUARDADA, clave); $("clave").value = ""; cargar(); };
+  $("salir").onclick = () => { ultimo = ""; pedirClave(); };
+  if (clave) cargar(); else pedirClave();
+  setInterval(cargar, 10000);
+}
+</script>
+</body>
+</html>

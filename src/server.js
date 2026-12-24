@@ -10,6 +10,7 @@ import { responder, MODEL } from "./ia.js";
 import { crearDemo } from "./demo.js";
 import { crearLlamadas } from "./llamadas.js";
 import { crearHotel } from "./hotel.js";
+import { crearCorte } from "./corte.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -30,8 +31,11 @@ app.use("/api/demo", crearDemo());
 // ---------- Llamadas (agente de voz de ElevenLabs) ----------
 app.use("/api/llamadas", crearLlamadas());
 
-// ---------- Demo de llamada para el hotel (aparte de la clínica) ----------
+// ---------- Hotel: llamada de prueba, solicitudes y su panel (aparte de la clínica) ----------
 app.use("/api/hotel", crearHotel());
+
+// ---------- Corte a los 3 minutos en llamadas por teléfono (aviso previo de Cartesia) ----------
+app.use("/api/corte", crearCorte());
 
 // ---------- Procesamiento de mensajes (uno a la vez por paciente) ----------
 const colas = new Map();

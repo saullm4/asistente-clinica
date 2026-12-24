@@ -1,6 +1,7 @@
 // Demo de llamada del Nuevo Hotel Alameda: abre una sesión con su asistente de Cartesia para que el navegador hable con ella.
-// Va aparte de la clínica: no toca la agenda ni guarda nada. La página que la usa es public/hotel.html, que corta a los 5 minutos.
+// Va aparte de la clínica y no toca su agenda; lo que pide el huésped se guarda en hotel-solicitudes.js. La página que la usa es public/hotel.html, que corta a los 5 minutos.
 import express from "express";
+import { rutasSolicitudes } from "./hotel-solicitudes.js";
 
 const CLAVE = (process.env.CARTESIA_API_KEY || "").trim();
 const AGENTE = process.env.HOTEL_AGENTE || "agent_iKAeAmgXkSemSAubiLfDS7";
@@ -39,5 +40,6 @@ export function crearHotel() {
       res.status(502).json({ error: "No se pudo conectar la llamada. Intenta otra vez en un momento." });
     }
   });
+  rutas.use(rutasSolicitudes());
   return rutas;
 }

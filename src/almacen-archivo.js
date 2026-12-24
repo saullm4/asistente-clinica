@@ -1,9 +1,10 @@
 // Guarda todo en un archivo JSON. Solo para pruebas y demos: en un servidor sin disco
 // propio (Render gratis) el archivo se borra cada vez que se reinicia.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-const vacio = () => ({ citas: [], conversaciones: {}, eventos: [] });
+const vacio = () => ({ citas: [], conversaciones: {}, eventos: [], solicitudes: [] });
 
 export async function crearArchivo(dir) {
   const archivo = path.join(dir, "db.json");
@@ -98,6 +99,27 @@ export async function crearArchivo(dir) {
     },
     async eventos(limite) { return copia(db.eventos.slice(0, limite)); },
 
-    async borrarTodo() { db = vacio(); guardar(); },
+    // ---------- Solicitudes del hotel ----------
+    async guardarSolicitud(s) {
+      const ts = new Date().toISOString(), previa = db.solicitudes.find((x) => x.id === s.id);
+      const fila = { ...structuredClone(s), id: s.id ?? String(crypto.randomInt(1e8, 1e9)), creada: previa?.creada ?? ts, actualizada: ts };
+      db.solicitudes = [fila, ...db.solicitudes.filter((x) => x.id !== fila.id)];
+      guardar();
+      return copia(fila);
+    },
+    async solicitudes(limite) { return copia([...db.solicitudes].sort((a, b) => b.actualizada.localeCompare(a.actualizada)).slice(0, limite)); },
+    async solicitudesDe({ telefonos, llamadaId }) {
+      return copia(db.solicitudes.filter((s) => telefonos.includes(s.telefono) || (llamadaId && s.llamadaId === llamadaId)));
+    },
+    async marcarSolicitud(id, atendida) {
+      const s = db.solicitudes.find((x) => x.id === id);
+      if (!s) return null;
+      s.atendida = atendida;
+      guardar();
+      return copia(s);
+    },
+
+    // Limpia la demo de la clínica; las solicitudes del hotel se quedan.
+    async borrarTodo() { db = { ...vacio(), solicitudes: db.solicitudes }; guardar(); },
   };
 }

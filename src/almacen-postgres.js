@@ -44,7 +44,18 @@ CREATE TABLE IF NOT EXISTS eventos (
   tipo text NOT NULL,
   detalle text NOT NULL,
   ts timestamptz NOT NULL DEFAULT now()
-);`;
+);
+CREATE TABLE IF NOT EXISTS hotel_solicitudes (
+  id bigint GENERATED ALWAYS AS IDENTITY (START WITH 1001) PRIMARY KEY,
+  telefono text NOT NULL,
+  llamada_id text,
+  atendida boolean NOT NULL DEFAULT false,
+  datos jsonb NOT NULL,
+  creada timestamptz NOT NULL DEFAULT now(),
+  actualizada timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS hotel_solicitudes_telefono ON hotel_solicitudes (telefono);
+CREATE INDEX IF NOT EXISTS hotel_solicitudes_llamada ON hotel_solicitudes (llamada_id);`;
 
 const CITA = `id, telefono, nombre, servicio, precio, duracion, to_char(fecha, 'YYYY-MM-DD') AS fecha,
   to_char(hora, 'HH24:MI') AS hora, inicio, notas, estado, canal, llamada_id, creada, cancelada_en, recordatorios`;
@@ -54,6 +65,10 @@ const aCita = (f) => f && {
   llamadaId: f.llamada_id, creada: f.creada.toISOString(), canceladaEn: f.cancelada_en?.toISOString() ?? null, recordatorios: f.recordatorios,
 };
 const aMensaje = (m) => ({ role: m.role, content: m.content, ts: m.ts.toISOString() });
+const aSolicitud = (f) => f && {
+  ...f.datos, id: f.id, telefono: f.telefono, llamadaId: f.llamada_id, atendida: f.atendida,
+  creada: f.creada.toISOString(), actualizada: f.actualizada.toISOString(),
+};
 const ENCIMADA = "23P01"; // código de PostgreSQL cuando se viola citas_sin_encimar
 
 export async function crearPostgres(url) {
@@ -156,6 +171,23 @@ export async function crearPostgres(url) {
       return (await filas("SELECT tipo, detalle, ts FROM eventos ORDER BY id DESC LIMIT $1", [limite])).map((e) => ({ ...e, ts: e.ts.toISOString() }));
     },
 
+    // ---------- Solicitudes del hotel ----------
+    async guardarSolicitud({ id, telefono, llamadaId, atendida, creada, actualizada, ...datos }) {
+      const [f] = id == null
+        ? await filas("INSERT INTO hotel_solicitudes (telefono, llamada_id, atendida, datos) VALUES ($1, $2, $3, $4) RETURNING *", [telefono, llamadaId, atendida, datos])
+        : await filas("UPDATE hotel_solicitudes SET telefono = $2, atendida = $3, datos = $4, actualizada = now() WHERE id = $1 RETURNING *", [id, telefono, atendida, datos]);
+      return aSolicitud(f);
+    },
+    async solicitudes(limite) { return (await filas("SELECT * FROM hotel_solicitudes ORDER BY actualizada DESC LIMIT $1", [limite])).map(aSolicitud); },
+    async solicitudesDe({ telefonos, llamadaId }) {
+      return (await filas("SELECT * FROM hotel_solicitudes WHERE telefono = ANY($1) OR llamada_id = $2 ORDER BY actualizada DESC", [telefonos, llamadaId || null])).map(aSolicitud);
+    },
+    async marcarSolicitud(id, atendida) {
+      if (!/^\d{1,15}$/.test(id)) return null;
+      return aSolicitud((await filas("UPDATE hotel_solicitudes SET atendida = $2 WHERE id = $1 RETURNING *", [id, atendida]))[0]) ?? null;
+    },
+
+    // Limpia la demo de la clínica; las solicitudes del hotel se quedan.
     async borrarTodo() { await pool.query("TRUNCATE citas, mensajes, conversaciones, eventos"); },
   };
 }
