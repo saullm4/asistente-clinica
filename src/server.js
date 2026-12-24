@@ -30,7 +30,7 @@ app.use("/api/demo", crearDemo());
 // ---------- Llamadas (agente de voz de ElevenLabs) ----------
 app.use("/api/llamadas", crearLlamadas());
 
-// ---------- Demo de llamada para el hotel (aparte de la clínica) ----------
+// ---------- Hotel: llamada de prueba, solicitudes y su panel (aparte de la clínica) ----------
 app.use("/api/hotel", crearHotel());
 
 // ---------- Procesamiento de mensajes (uno a la vez por paciente) ----------

@@ -39,6 +39,7 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 | `src/whatsapp.js` | Envío de mensajes por WhatsApp Cloud API |
 | `src/llamadas.js` | Lo que la asistente de voz puede hacer con la agenda durante una llamada |
 | `src/hotel.js` | Abre la llamada de prueba del hotel con Cartesia |
+| `src/hotel-solicitudes.js` | Solicitudes y recados del hotel, y su panel |
 | `src/db.js` | Elige dónde se guarda todo: PostgreSQL (`almacen-postgres.js`) o archivo de pruebas (`almacen-archivo.js`) |
 | `agente/agente.js` | Arma las instrucciones y herramientas del agente de voz con los datos de `clinica.json` |
 | `config/clinica.json` | Datos del negocio |
@@ -81,11 +82,15 @@ node -e 'const c=require("crypto"),k=c.randomBytes(32).toString("base64url");con
 
 Usa las mismas rutas con una sola herramienta (`agenda_clinica`, URL `/api/llamadas/{accion}`). Su clave va aparte de la de ElevenLabs: Render genera `LLAMADAS_CLAVE_CARTESIA` con el Blueprint (si la pones a mano, mínimo 20 caracteres); copia ese valor de Environment y pégalo como **Bearer token** en la herramienta, en https://play.cartesia.ai/tools. Para quitarle el acceso, cambia el valor.
 
-### Demo del hotel
+### Hotel
 
-`/hotel.html` llama desde el navegador a la asistente del Nuevo Hotel Alameda, un agente de Cartesia aparte (`HOTEL_AGENTE`). No usa la agenda ni guarda solicitudes. Necesita `CARTESIA_API_KEY` y tiene un tope diario (`HOTEL_LLAMADAS_POR_DIA`, 20).
+La Sofía del Nuevo Hotel Alameda es un agente de Cartesia aparte (`HOTEL_AGENTE`) y no toca las citas de la clínica.
 
-La página corta a los 5 minutos (`TOPE` en `public/hotel.js`). Ese corte solo existe ahí: Cartesia no tiene un límite de duración para el botón Preview ni para llamadas entrantes; en llamadas salientes se pone `max_call_duration_minutes`. Para que la conversación dure menos de 4 minutos, las instrucciones del agente limitan sus respuestas.
+- **Solicitudes:** la herramienta `solicitudes_hotel` llama a `POST /api/hotel/solicitudes/{accion}` con `guardar`, `buscar`, `cambiar`, `cancelar` o `recado`. Su clave es `HOTEL_CLAVE`, como **Bearer token**. Se guardan en la tabla `hotel_solicitudes`. Son solicitudes: tarifa y disponibilidad las confirma recepción. Para cambiar o cancelar en otra llamada hay que decir el celular y el nombre completo.
+- **Panel:** `/hotel-panel.html`, con `HOTEL_PANEL_CLAVE`. Un cambio o una cancelación regresa la solicitud a "Por atender".
+- **Llamada de prueba:** `/hotel.html` llama desde el navegador. Necesita `CARTESIA_API_KEY` y tiene un tope diario (`HOTEL_LLAMADAS_POR_DIA`, 20).
+
+**Corte a los 5 minutos.** Cartesia no limita la duración en Preview ni en llamadas entrantes. `/hotel.html` corta sola (`TOPE` en `public/hotel.js`). En llamadas salientes se pone `max_call_duration_minutes`. Para un número de Twilio, el plan (todavía sin hacer) es: el webhook previo a la llamada de Cartesia (`call_initiation`) trae el `call_sid`, y con él el bot le pide a Twilio `TimeLimit=300` para esa llamada.
 
 ## Pruebas
 

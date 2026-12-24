@@ -16,6 +16,7 @@ export const {
   apartarRecordatorio, marcarRecordatorio,
   conversacion, historial, agregarMensaje, conversaciones, pausar,
   registrarEvento, eventos, borrarTodo,
+  guardarSolicitud, solicitudes, solicitudesDe, marcarSolicitud,
 } = almacen;
 
 // Folio de seis dígitos: fácil de dictar y de anotar por teléfono.

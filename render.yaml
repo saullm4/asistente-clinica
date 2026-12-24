@@ -39,3 +39,8 @@ services:
       # Llamada de prueba del hotel (/hotel.html). Si el servicio ya existe, agrégala a mano en Environment.
       - key: CARTESIA_API_KEY
         sync: false
+      # Hotel: la primera se copia como Bearer token a la herramienta solicitudes_hotel de Cartesia; la segunda abre /hotel-panel.html
+      - key: HOTEL_CLAVE
+        generateValue: true
+      - key: HOTEL_PANEL_CLAVE
+        generateValue: true

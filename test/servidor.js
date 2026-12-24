@@ -2,15 +2,17 @@
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
 export const CLAVE = "clave-de-prueba";
 const HUELLA = crypto.createHash("sha256").update(CLAVE).digest("hex");
-let puerto = 34100 + (process.pid % 1000);
+// Cada archivo de pruebas corre en su propio proceso: el sistema da un puerto libre para que no choquen.
+const puertoLibre = () => new Promise((listo) => { const n = net.createServer().listen(0, () => { const { port } = n.address(); n.close(() => listo(port)); }); });
 
 export async function encender({ dir = fs.mkdtempSync(path.join(os.tmpdir(), "citas-")), ...extra } = {}) {
-  const p = puerto++;
+  const p = await puertoLibre();
   const env = { ...process.env, DATABASE_URL: "", WA_TOKEN: "", ANTHROPIC_API_KEY: "prueba", PANEL_CLAVE: "panel", LLAMADAS_CLAVE_SHA256: HUELLA, DATA_DIR: dir, PORT: String(p), ...extra };
   const proceso = spawn(process.execPath, ["src/server.js"], { env, stdio: ["ignore", "pipe", "pipe"] });
   let salida = "";
