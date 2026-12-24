@@ -36,3 +36,6 @@ services:
       # La crea Render sola; se copia como Bearer token a la herramienta de Cartesia (ver README, "Cartesia").
       - key: LLAMADAS_CLAVE_CARTESIA
         generateValue: true
+      # Llamada de prueba del hotel (/hotel.html). Si el servicio ya existe, agrégala a mano en Environment.
+      - key: CARTESIA_API_KEY
+        sync: false

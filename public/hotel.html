@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Demo de llamada · Nuevo Hotel Alameda de Uruapan</title>
+<style>
+  :root { --fondo: #f4f1ea; --tinta: #23312b; --suave: #5d6b63; --verde: #1f5c46; --rojo: #a8322a; --linea: #d8d3c6; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--fondo); color: var(--tinta); font: 17px/1.5 system-ui, sans-serif; }
+  main { width: 100%; max-width: 420px; }
+  h1 { margin: 0 0 8px; font: 600 32px/1.15 Georgia, serif; text-wrap: balance; }
+  p { margin: 0; color: var(--suave); }
+  .llamada { margin: 32px 0; padding: 24px 0; border-block: 1px solid var(--linea); }
+  #reloj { font-size: 56px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--tinta); }
+  #estado { min-height: 3em; margin-top: 12px; }
+  .barra { height: 4px; margin-top: 16px; background: var(--linea); }
+  #avance { height: 100%; width: 0; background: var(--verde); }
+  .tarde #avance { background: var(--rojo); }
+  button { width: 100%; margin-top: 16px; padding: 16px; border: 0; border-radius: 8px; background: var(--verde); color: #fff; font: 600 18px system-ui, sans-serif; cursor: pointer; }
+  button:focus-visible { outline: 3px solid var(--tinta); outline-offset: 3px; }
+  .activa button { background: var(--rojo); }
+  .nota { margin-top: 12px; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Nuevo Hotel Alameda de Uruapan</h1>
+  <p>Habla con Sofía, la recepcionista virtual. Pregúntale por el hotel o pídele una habitación.</p>
+  <div class="llamada">
+    <div id="reloj">0:00</div>
+    <div class="barra"><div id="avance"></div></div>
+    <p id="estado" role="status">La llamada dura máximo 5 minutos</p>
+    <button id="llamar" type="button">Llamar</button>
+  </div>
+  <p class="nota">Demostración hecha por AUTOMAT. No es la línea oficial del hotel, y las solicitudes no se guardan ni se envían.</p>
+  <p class="nota">La voz se procesa con Cartesia y la llamada puede quedar registrada para revisarla. Usa datos inventados.</p>
+</main>
+<script src="hotel.js"></script>
+</body>
+</html>
