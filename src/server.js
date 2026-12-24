@@ -34,7 +34,7 @@ app.use("/api/llamadas", crearLlamadas());
 // ---------- Hotel: llamada de prueba, solicitudes y su panel (aparte de la clínica) ----------
 app.use("/api/hotel", crearHotel());
 
-// ---------- Corte a los 5 minutos en llamadas por teléfono (aviso previo de Cartesia) ----------
+// ---------- Corte a los 3 minutos en llamadas por teléfono (aviso previo de Cartesia) ----------
 app.use("/api/corte", crearCorte());
 
 // ---------- Procesamiento de mensajes (uno a la vez por paciente) ----------

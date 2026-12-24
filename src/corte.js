@@ -1,4 +1,4 @@
-// Corta las llamadas por teléfono a los 5 minutos. Cartesia no limita las llamadas entrantes, pero avisa antes de contestar
+// Corta las llamadas por teléfono a los 3 minutos. Cartesia no limita las llamadas entrantes, pero avisa antes de contestar
 // (webhook previo, call_initiation) con el identificador de Twilio, y a Twilio sí se le puede pedir un límite.
 // Sirve para cualquier asistente de Cartesia con número de Twilio; solo hay que ponerle este webhook.
 import crypto from "node:crypto";
@@ -9,7 +9,7 @@ const CUENTA = (process.env.TWILIO_ACCOUNT_SID || "").trim();
 const LLAVE = (process.env.TWILIO_API_KEY || "").trim();
 const LLAVE_SECRETA = (process.env.TWILIO_API_SECRET || "").trim();
 const TWILIO = process.env.TWILIO_URL || "https://api.twilio.com";
-const TOPE = Number(process.env.LLAMADA_TOPE_SEGUNDOS) || 300;
+const TOPE = Number(process.env.LLAMADA_TOPE_SEGUNDOS) || 180;
 // Mientras la llamada apenas timbra, Twilio puede rechazar el cambio: se insiste un poco después.
 const INTENTOS = (process.env.CORTE_INTENTOS_MS || "0,3000,10000").split(",").map(Number);
 

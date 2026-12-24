@@ -39,7 +39,7 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 | `src/whatsapp.js` | Envío de mensajes por WhatsApp Cloud API |
 | `src/llamadas.js` | Lo que la asistente de voz puede hacer con la agenda durante una llamada |
 | `src/hotel.js` | Abre la llamada de prueba del hotel con Cartesia |
-| `src/corte.js` | Corta a los 5 minutos las llamadas por teléfono |
+| `src/corte.js` | Corta a los 3 minutos las llamadas por teléfono |
 | `src/hotel-solicitudes.js` | Solicitudes y recados del hotel, y su panel |
 | `src/db.js` | Elige dónde se guarda todo: PostgreSQL (`almacen-postgres.js`) o archivo de pruebas (`almacen-archivo.js`) |
 | `agente/agente.js` | Arma las instrucciones y herramientas del agente de voz con los datos de `clinica.json` |
@@ -91,10 +91,10 @@ La Sofía del Nuevo Hotel Alameda es un agente de Cartesia aparte (`HOTEL_AGENTE
 - **Panel:** `/hotel-panel.html`, con `HOTEL_PANEL_CLAVE`. Un cambio o una cancelación regresa la solicitud a "Por atender".
 - **Llamada de prueba:** `/hotel.html` llama desde el navegador. Necesita `CARTESIA_API_KEY` y tiene un tope diario (`HOTEL_LLAMADAS_POR_DIA`, 20).
 
-### Corte a los 5 minutos
+### Límite de duración
 
-- **`/hotel.html`:** corta sola (`TOPE` en `public/hotel.js`). El botón Preview de Cartesia no tiene límite.
-- **Número de Twilio:** antes de contestar, Cartesia avisa a `POST /api/corte` y el bot le pide a Twilio que limite esa llamada a `LLAMADA_TOPE_SEGUNDOS` (300). Si Twilio no lo acepta, el bot la cuelga al cumplirse el tiempo.
+- **`/hotel.html`:** corta sola a los 5 minutos (`TOPE` en `public/hotel.js`). El botón Preview de Cartesia no tiene límite.
+- **Número de Twilio:** antes de contestar, Cartesia avisa a `POST /api/corte` y el bot le pide a Twilio que limite esa llamada a `LLAMADA_TOPE_SEGUNDOS` (180, 3 minutos). Si Twilio no lo acepta, el bot la cuelga al cumplirse el tiempo.
   1. En Twilio, crea una API key **Standard**. Pon `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY` y `TWILIO_API_SECRET` en Render.
   2. En https://play.cartesia.ai/webhooks crea un webhook con la URL `https://TU-BOT.onrender.com/api/corte` y pon su secreto en Render como `CARTESIA_WEBHOOK_SECRETO`.
   3. Al final, ponlo en el agente como `initiation_webhook_id`. Si el bot no contesta en 5 segundos la llamada no entra, así que el bot debe estar despierto.
