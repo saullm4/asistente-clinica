@@ -9,6 +9,7 @@ import * as despierto from "./despierto.js";
 import { responder, MODEL } from "./ia.js";
 import { crearDemo } from "./demo.js";
 import { crearLlamadas } from "./llamadas.js";
+import { crearHotel } from "./hotel.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -28,6 +29,9 @@ app.use("/api/demo", crearDemo());
 
 // ---------- Llamadas (agente de voz de ElevenLabs) ----------
 app.use("/api/llamadas", crearLlamadas());
+
+// ---------- Demo de llamada para el hotel (aparte de la clínica) ----------
+app.use("/api/hotel", crearHotel());
 
 // ---------- Procesamiento de mensajes (uno a la vez por paciente) ----------
 const colas = new Map();

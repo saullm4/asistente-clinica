@@ -38,6 +38,7 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 | `src/recordatorios.js` | Revisa cada minuto y manda recordatorios |
 | `src/whatsapp.js` | Envío de mensajes por WhatsApp Cloud API |
 | `src/llamadas.js` | Lo que la asistente de voz puede hacer con la agenda durante una llamada |
+| `src/hotel.js` | Abre la llamada de prueba del hotel con Cartesia |
 | `src/db.js` | Elige dónde se guarda todo: PostgreSQL (`almacen-postgres.js`) o archivo de pruebas (`almacen-archivo.js`) |
 | `agente/agente.js` | Arma las instrucciones y herramientas del agente de voz con los datos de `clinica.json` |
 | `config/clinica.json` | Datos del negocio |
@@ -79,6 +80,12 @@ node -e 'const c=require("crypto"),k=c.randomBytes(32).toString("base64url");con
 ### Cartesia
 
 Usa las mismas rutas con una sola herramienta (`agenda_clinica`, URL `/api/llamadas/{accion}`). Su clave va aparte de la de ElevenLabs: Render genera `LLAMADAS_CLAVE_CARTESIA` con el Blueprint (si la pones a mano, mínimo 20 caracteres); copia ese valor de Environment y pégalo como **Bearer token** en la herramienta, en https://play.cartesia.ai/tools. Para quitarle el acceso, cambia el valor.
+
+### Demo del hotel
+
+`/hotel.html` llama desde el navegador a la asistente del Nuevo Hotel Alameda, un agente de Cartesia aparte (`HOTEL_AGENTE`). No usa la agenda ni guarda solicitudes. Necesita `CARTESIA_API_KEY` y tiene un tope diario (`HOTEL_LLAMADAS_POR_DIA`, 20).
+
+La página corta a los 5 minutos (`TOPE` en `public/hotel.js`). Ese corte solo existe ahí: Cartesia no tiene un límite de duración para el botón Preview ni para llamadas entrantes; en llamadas salientes se pone `max_call_duration_minutes`. Para que la conversación dure menos de 4 minutos, las instrucciones del agente limitan sus respuestas.
 
 ## Pruebas
 
