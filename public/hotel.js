@@ -73,7 +73,7 @@ function crearLlamada() {
     if (!viva) return;
 
     ws = new WebSocket(sesion.url);
-    ws.onopen = () => ws.send(JSON.stringify({ type: "session_create", audio: { input_format: "pcm_24000", output_delivery: "speaking_pace" }, continuous_input: true }));
+    ws.onopen = () => ws.send(JSON.stringify({ type: "session_create", audio: { input_format: "pcm_24000", output_delivery: "speaking_pace", continuous_input: true } }));
     ws.onmessage = (m) => {
       if (!viva) return;
       const e = JSON.parse(m.data);
