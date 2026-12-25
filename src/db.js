@@ -13,6 +13,7 @@ const almacen = process.env.DATABASE_URL
 export const {
   permanente, cerrar,
   citasDeFecha, citasDeTelefonos, citasLlamandoDesde, citasDesde, buscarCita, agregarCita, moverCita, cancelarCita,
+  cierresEntre, agregarCierre, quitarCierre,
   apartarRecordatorio, marcarRecordatorio,
   conversacion, historial, agregarMensaje, conversaciones, pausar,
   registrarEvento, eventos, borrarTodo,

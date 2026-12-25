@@ -17,7 +17,7 @@ for (const [nombre, env] of [["archivo", {}], ["PostgreSQL", { DATABASE_URL: BAS
       if (env.DATABASE_URL) {
         const c = new pg.Client(BASE);
         await c.connect();
-        await c.query("DROP TABLE IF EXISTS llamadas, citas, mensajes, conversaciones, eventos");
+        await c.query("DROP TABLE IF EXISTS cierres, llamadas, citas, mensajes, conversaciones, eventos");
         await c.end();
       }
       s = await encender(env);
