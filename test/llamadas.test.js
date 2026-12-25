@@ -97,7 +97,7 @@ for (const [nombre, env] of [["archivo", {}], ["PostgreSQL", { DATABASE_URL: BAS
 
     test("vuelve a llamar para cancelar aunque el celular o el nombre hayan quedado mal", async () => {
       const llama_desde = "+525578901690";
-      const nueva = async (hora) => (await s.llamada("agendar", datos({ hora, nombre: "Jesús Méndez", telefono: "5510142530", llama_desde }))).cita.folio;
+      const nueva = async (hora) => (await s.llamada("agendar", datos({ hora, nombre: "Jesús Méndez", telefono: "5510142530", telefono_dictado: "5510142530", llama_desde }))).cita.folio;
       const formas = [
         { llama_desde, nombre: "Jesús Mendes" }, // mismo teléfono, celular mal guardado
         { telefono: "5510142530", nombre: "Jesus Méndes López" },
@@ -122,6 +122,7 @@ for (const [nombre, env] of [["archivo", {}], ["PostgreSQL", { DATABASE_URL: BAS
       assert.match((await con({ telefono: "551010142530" })).error, /10 dígitos/);
       assert.match((await con({ telefono: "5510142530", telefono_dictado: "Cinco cinco, diez diez, catorce veinticinco treinta." })).error, /12 dígitos/);
       assert.match((await con({ telefono: "5510142530", telefono_dictado: "cinco cinco diez catorce veinticinco treinta y uno" })).error, /55 10 14 25 31/);
+      assert.match((await con({ telefono: "5521494057", llama_desde: "+524521494057" })).error, /no es el número desde el que llama/);
       assert.equal((await con({ telefono: "", llama_desde: "+525578901690" })).telefono_guardado, "5578901690");
     });
 

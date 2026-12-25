@@ -88,6 +88,9 @@ function celular(b) {
   if (!limpio(b.telefono, 40)) return desde ? { telefono: desde } : { error: "Falta el número de celular, son 10 dígitos." };
   const telefono = normalizarTelefono(b.telefono);
   if (!telefono || (!/^52\d{10}$/.test(telefono) && telefono !== desde)) return { error: "El número de celular no tiene 10 dígitos. Pide que lo repita completo y despacio." };
+  // En Cartesia la IA copia el número del que llama y a veces cambia una cifra: si no lo dictó el paciente, no se guarda uno distinto.
+  if (normalizarTelefono(b.llama_desde) && telefono !== desde && !limpio(b.telefono_dictado, 200))
+    return { error: "Ese celular no es el número desde el que llama. Si el paciente lo dictó, manda también telefono_dictado con sus palabras. Si aceptó usar el número del que llama, deja telefono vacío." };
   const dictado = digitosDictados(limpio(b.telefono_dictado, 200));
   if (dictado && normalizarTelefono(dictado) !== telefono) {
     return { error: dictado.length === 10
