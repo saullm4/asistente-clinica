@@ -17,6 +17,7 @@ export const {
   conversacion, historial, agregarMensaje, conversaciones, pausar,
   registrarEvento, eventos, borrarTodo,
   guardarLlamada, clasificarLlamada, llamadasEntre, citasCreadasEntre,
+  descartarSospecha, bloquear, desbloquear, estaBloqueado, bloqueados,
   guardarSolicitud, solicitudes, solicitudesDe, marcarSolicitud,
 } = almacen;
 

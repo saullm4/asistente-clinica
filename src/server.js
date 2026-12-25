@@ -11,8 +11,9 @@ import { crearDemo } from "./demo.js";
 import { crearLlamadas } from "./llamadas.js";
 import { crearHotel } from "./hotel.js";
 import { crearCorte } from "./corte.js";
-import { mesValido, reporte } from "./registro.js";
-import { estadoEjemplo, reporteEjemplo } from "./ejemplo.js";
+import { mesValido, reporte, sospechosas } from "./registro.js";
+import { normalizarTelefono } from "./telefonos.js";
+import { estadoEjemplo, reporteEjemplo, sospechosasEjemplo } from "./ejemplo.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -146,6 +147,18 @@ panel.get("/estado", async (_req, res) => {
 const conMes = (tarea) => async (req, res) => (mesValido(req.params.mes) ? res.json(await tarea(req.params.mes)) : res.status(400).json({ error: "Mes inválido" }));
 panel.get("/reporte/:mes", conMes(reporte));
 
+// Bloquear siempre lo decide una persona: si la IA se equivoca, un paciente no se queda sin poder llamar.
+panel.get("/sospechosas", async (_req, res) => res.json(await sospechosas()));
+panel.post("/sospechosas/:id/descartar", async (req, res) => res.json({ ok: await db.descartarSospecha(req.params.id) }));
+panel.post("/bloqueo/:tel", async (req, res) => {
+  const telefono = normalizarTelefono(req.params.tel);
+  if (!telefono) return res.status(400).json({ error: "Número inválido" });
+  const bloquear = Boolean(req.body?.bloqueado);
+  await (bloquear ? db.bloquear(telefono) : db.desbloquear(telefono));
+  await db.registrarEvento(bloquear ? "numero_bloqueado" : "numero_desbloqueado", `+${telefono}`);
+  res.json({ ok: true });
+});
+
 panel.post("/recordatorio/:id", async (req, res) => {
   const cita = await db.buscarCita(req.params.id);
   if (!cita) return res.status(404).json({ error: "No existe" });
@@ -186,6 +199,7 @@ app.use("/api/panel", panel);
 
 // Panel con datos ficticios para enseñarlo: /panel.html?ejemplo
 app.get("/api/ejemplo/estado", (_req, res) => res.json(estadoEjemplo()));
+app.get("/api/ejemplo/sospechosas", (_req, res) => res.json(sospechosasEjemplo()));
 app.get("/api/ejemplo/reporte/:mes", conMes(reporteEjemplo));
 
 app.listen(PORT, () => {

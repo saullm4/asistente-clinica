@@ -52,3 +52,11 @@ export function estadoEjemplo() {
   }
   return { clinica: { nombre: agenda.clinica.nombre, asistente: agenda.clinica.asistente }, whatsapp: true, permanentes: true, hoy, citas, conversaciones: [], eventos: [] };
 }
+
+export function sospechosasEjemplo() {
+  const ayer = agenda.sumarDias(agenda.ahoraLocal().fecha, -1);
+  return {
+    llamadas: [{ id: "ej_s1", cuando: `${agenda.fechaBonita(ayer)} · ${agenda.horaBonita("16:42")}`, desde: "525500099999", resumen: "Dijo ser autoridad y exigió un depósito para evitar una multa.", bloqueado: false }],
+    otrosBloqueados: [],
+  };
+}

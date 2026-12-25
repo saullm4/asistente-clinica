@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-const vacio = () => ({ citas: [], conversaciones: {}, eventos: [], solicitudes: [], llamadas: [] });
+const vacio = () => ({ citas: [], conversaciones: {}, eventos: [], solicitudes: [], llamadas: [], bloqueados: [] });
 
 export async function crearArchivo(dir) {
   const archivo = path.join(dir, "db.json");
@@ -117,6 +117,15 @@ export async function crearArchivo(dir) {
       Object.assign(l, { motivo, resumen, noSupo });
       guardar();
     },
+    async descartarSospecha(id) {
+      const l = db.llamadas.find((x) => x.id === id && x.motivo === "sospechosa");
+      if (l) { l.motivo = "otro"; guardar(); }
+      return Boolean(l);
+    },
+    async bloquear(telefono) { if (!db.bloqueados.includes(telefono)) { db.bloqueados.unshift(telefono); guardar(); } },
+    async desbloquear(telefono) { db.bloqueados = db.bloqueados.filter((t) => t !== telefono); guardar(); },
+    async estaBloqueado(telefono) { return db.bloqueados.includes(telefono); },
+    async bloqueados() { return copia(db.bloqueados); },
     async llamadasEntre(desde, hasta) { return copia(db.llamadas.filter((l) => l.inicio >= desde && l.inicio < hasta)); },
     async citasCreadasEntre(desde, hasta) { return copia(db.citas.filter((c) => c.creada >= desde && c.creada < hasta)); },
 
