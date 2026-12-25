@@ -70,7 +70,9 @@ Con la base puesta: `PANEL_CLAVE` es obligatoria, el simulador público se apaga
 
 El agente usa seis herramientas, `POST /api/llamadas/…`: `horarios`, `agendar`, `buscar`, `cambiar`, `cancelar` y `recado`. Todas exigen la cabecera `x-clave-llamadas`. La clave completa vive como secreto en ElevenLabs; aquí solo se guarda su huella SHA-256 en `llamadas_clave_sha256` de `clinica.json` (o `LLAMADAS_CLAVE_SHA256`).
 
-Para consultar, cambiar o cancelar una cita hay que llamar desde el número con que se hizo, o decir ese número y el nombre completo.
+Para consultar, cambiar o cancelar una cita hay que llamar desde el número con que se hizo, o decir el nombre completo y uno de estos datos: el celular guardado, el folio o llamar desde el mismo teléfono con que se agendó (`llama_desde`, que en Cartesia escribe la IA y por eso siempre pide también el nombre). Los apellidos se comparan por cómo suenan.
+
+El celular se revisa contra lo que dictó el paciente (`telefono_dictado`): con dígitos de más o de menos no se guarda y se vuelve a pedir. En servicios por pieza, `piezas` multiplica el precio.
 
 Para un cliente nuevo: genera una clave propia, guárdala en ElevenLabs, pon su huella en `clinica.json` y corre `npm run agente -- https://SU-BOT.onrender.com ID_DEL_SECRETO`. Imprime las instrucciones y herramientas listas para el agente. Si cambias precios u horarios en `clinica.json`, vuelve a correrlo y actualiza el agente.
 

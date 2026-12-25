@@ -33,6 +33,9 @@ export async function crearArchivo(dir) {
     async citasDeTelefonos(telefonos) {
       return copia(activas().filter((c) => telefonos.includes(c.telefono)).sort((a, b) => inicio(a) - inicio(b)));
     },
+    async citasLlamandoDesde(telefonos) {
+      return copia(activas().filter((c) => telefonos.includes(c.llamadaDesde)).sort((a, b) => inicio(a) - inicio(b)));
+    },
     async citasDesde(iso) { return copia(db.citas.filter((c) => c.inicioUTC >= iso).sort((a, b) => inicio(a) - inicio(b))); },
     async buscarCita(id) { return copia(buscar(id)); },
     async existeFolio(id) { return Boolean(buscar(id)); },

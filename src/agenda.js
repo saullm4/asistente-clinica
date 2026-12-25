@@ -116,7 +116,7 @@ export async function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId
     horarios.push(aHora(t));
   }
   return {
-    fecha, dia: fechaBonita(fecha), servicio: servicio.nombre, duracion_min: servicio.duracion,
+    fecha, dia: fechaBonita(fecha), servicio: servicio.nombre, precio: servicio.precio, nota_precio: servicio.nota, duracion_min: servicio.duracion,
     horarios, motivo: horarios.length ? undefined : "Ya no hay espacios ese día.",
   };
 }
@@ -137,8 +137,9 @@ const ocupado = async (fecha, hora, servicio, opciones) => {
 };
 
 export const citasDe = (telefono) => db.citasDeTelefonos(variantes(telefono));
+export const citasLlamandoDesde = (telefono) => db.citasLlamandoDesde(variantes(telefono));
 
-export async function agendar({ telefono, nombre, servicio, fecha, hora, notas, canal = "whatsapp", llamadaId = null }) {
+export async function agendar({ telefono, nombre, servicio, fecha, hora, notas, canal = "whatsapp", llamadaId = null, llamadaDesde = null, piezas = 1 }) {
   const s = buscarServicio(servicio);
   if (!s) return { error: `No existe el servicio "${servicio}". Servicios: ${clinica.servicios.map((x) => x.nombre).join(", ")}` };
   // Si la misma petición llega dos veces, se regresa la cita que ya quedó en lugar de decir "ocupado".
@@ -148,8 +149,8 @@ export async function agendar({ telefono, nombre, servicio, fecha, hora, notas, 
   if (disp.error) return disp;
   if (!disp.horarios.includes(hora)) return ocupado(fecha, hora, s.nombre);
   const cita = await db.agregarCita({
-    id: await db.nuevoFolio(), telefono, nombre: nombre.trim(), servicio: s.nombre, precio: s.precio, duracion: s.duracion,
-    fecha, hora, notas: notas || "", estado: "confirmada", canal, llamadaId,
+    id: await db.nuevoFolio(), telefono, nombre: nombre.trim(), servicio: s.nombre, precio: s.precio * piezas, duracion: s.duracion,
+    fecha, hora, notas: notas || "", estado: "confirmada", canal, llamadaId, llamadaDesde,
     inicioUTC: aUTC(fecha, hora).toISOString(), creada: new Date().toISOString(), recordatorios: {},
   });
   if (!cita) return ocupado(fecha, hora, s.nombre); // alguien la ganó hace un instante

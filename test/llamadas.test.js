@@ -90,8 +90,48 @@ for (const [nombre, env] of [["archivo", {}], ["PostgreSQL", { DATABASE_URL: BAS
       const libres = (await s.llamada("horarios", { servicio: "Consulta de valoración", fecha })).horarios;
       assert.ok(libres.includes("09:00") && !libres.includes("12:00"));
       assert.equal((await s.llamada("cancelar", mio)).ok, true);
-      assert.ok((await s.llamada("cancelar", mio)).error);
+      assert.equal((await s.llamada("cancelar", mio)).ya_estaba_cancelada, true);
+      assert.ok((await s.llamada("cancelar", { folio, nombre: "Juan Pérez" })).error);
       assert.ok((await s.llamada("horarios", { servicio: "Consulta de valoración", fecha })).horarios.includes("12:00"));
+    });
+
+    test("vuelve a llamar para cancelar aunque el celular o el nombre hayan quedado mal", async () => {
+      const llama_desde = "+525578901690";
+      const nueva = async (hora) => (await s.llamada("agendar", datos({ hora, nombre: "Jesús Méndez", telefono: "5510142530", llama_desde }))).cita.folio;
+      const formas = [
+        { llama_desde, nombre: "Jesús Mendes" }, // mismo teléfono, celular mal guardado
+        { telefono: "5510142530", nombre: "Jesus Méndes López" },
+        { nombre: "Jesús Méndez" }, // desde otro teléfono, con su folio
+      ];
+      for (const [i, quien] of formas.entries()) {
+        const folio = await nueva(["15:00", "15:30", "16:00"][i]);
+        const r = await s.llamada("buscar", i === 2 ? { ...quien, folio } : quien);
+        assert.deepEqual(r.citas.map((c) => c.folio), [folio], JSON.stringify(quien));
+        assert.equal((await s.llamada("cancelar", { ...quien, folio })).ok, true);
+        assert.ok((await s.llamada("buscar", { ...quien, folio })).error);
+      }
+      const folio = await nueva("16:30");
+      for (const b of [{ llama_desde }, { folio }, { llama_desde, nombre: "Jesús" }, { llama_desde, folio, nombre: "Laura Torres" }]) {
+        assert.ok((await s.llamada("buscar", b)).error, JSON.stringify(b));
+        assert.ok((await s.llamada("cancelar", { folio, ...b })).error, JSON.stringify(b));
+      }
+    });
+
+    test("un celular con dígitos de más se vuelve a pedir, y sin dictarlo se usa el que llama", async () => {
+      const con = (extra) => s.llamada("agendar", datos({ hora: "17:00", nombre: "Rosa Díaz", ...extra }));
+      assert.match((await con({ telefono: "551010142530" })).error, /10 dígitos/);
+      assert.match((await con({ telefono: "5510142530", telefono_dictado: "Cinco cinco, diez diez, catorce veinticinco treinta." })).error, /12 dígitos/);
+      assert.match((await con({ telefono: "5510142530", telefono_dictado: "cinco cinco diez catorce veinticinco treinta y uno" })).error, /55 10 14 25 31/);
+      assert.equal((await con({ telefono: "", llama_desde: "+525578901690" })).telefono_guardado, "5578901690");
+    });
+
+    test("el precio y el total salen de la agenda", async () => {
+      const h = await s.llamada("horarios", { servicio: "Resina (empaste)", fecha });
+      assert.equal(h.precio, 950);
+      const r = await s.llamada("agendar", datos({ servicio: "Resina (empaste)", hora: "18:00", nombre: "Luis Gil", piezas: 2 }));
+      assert.equal(r.cita.precio, 1900);
+      assert.equal((await s.panel()).citas.find((c) => c.id === r.cita.folio).notas, "2 piezas");
+      assert.equal((await s.llamada("cancelar", { folio: r.cita.folio, nombre: "Luis Gil" })).ok, true);
     });
 
     test("datos incompletos o imposibles se rechazan con una explicación", async () => {
