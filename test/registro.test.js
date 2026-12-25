@@ -12,7 +12,7 @@ const mesLocal = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Me
 
 for (const [nombre, env] of [["archivo", {}], ["PostgreSQL", { DATABASE_URL: BASE }]]) {
   describe(`registro de llamadas: ${nombre}`, { skip: nombre === "PostgreSQL" && !BASE && "falta DATABASE_URL_PRUEBAS" }, () => {
-    let s, ia, pedidos = [], fallar = false;
+    let s, ia, pedidos = [], fallar = false, motivo = "cita";
     const avisar = (data, llave = LLAVE) => {
       const cuerpo = { type: "call_ended", data }, hora = Math.floor(Date.now() / 1000);
       const f = crypto.createHmac("sha256", llave).update(`m.${hora}.${JSON.stringify(cuerpo)}`).digest("base64");
@@ -28,13 +28,13 @@ for (const [nombre, env] of [["archivo", {}], ["PostgreSQL", { DATABASE_URL: BAS
     before(async () => {
       if (env.DATABASE_URL) {
         const c = new pg.Client(BASE);
-        await c.connect(); await c.query("DROP TABLE IF EXISTS llamadas, citas, mensajes, conversaciones, eventos"); await c.end();
+        await c.connect(); await c.query("DROP TABLE IF EXISTS bloqueados, llamadas, citas, mensajes, conversaciones, eventos"); await c.end();
       }
       ia = http.createServer((req, res) => {
         let b = ""; req.on("data", (d) => { b += d; }).on("end", () => {
           pedidos.push(JSON.parse(b));
           res.writeHead(fallar ? 400 : 200, { "content-type": "application/json" });
-          res.end(JSON.stringify({ type: "message", role: "assistant", stop_reason: "end_turn", usage: {}, content: [{ type: "text", text: JSON.stringify({ motivo: "cita", resumen: "Agendó una consulta.", no_supo: ["¿Hacen endodoncias?"] }) }] }));
+          res.end(JSON.stringify({ type: "message", role: "assistant", stop_reason: "end_turn", usage: {}, content: [{ type: "text", text: JSON.stringify({ motivo, resumen: "Agendó una consulta.", no_supo: ["¿Hacen endodoncias?"] }) }] }));
         });
       });
       await new Promise((r) => ia.listen(0, r));
@@ -89,6 +89,42 @@ for (const [nombre, env] of [["archivo", {}], ["PostgreSQL", { DATABASE_URL: BAS
       const m = await reporte();
       assert.deepEqual([m.llamadas, m.minutos, pedidos.length], [3, 6, antes]); // 3 × 101 s = 303 s
       assert.deepEqual(m.motivos.map((x) => x.nombre).sort(), ["Agendar cita", "Colgó sin pedir nada", "Sin clasificar"]);
+    });
+
+    test("una llamada sospechosa sale en el panel, se puede bloquear su número y descartar", async () => {
+      fallar = false; motivo = "sospechosa";
+      const panel = (ruta, cuerpo) => s.pedir(`/api/panel${ruta}`, cuerpo, { "x-clave": "panel" });
+      const ver = async () => (await panel("/sospechosas", null)).json;
+      const entrar = (from) => {
+        const cuerpo = { type: "call_initiation", data: { telephony_params: { from, call_sid: "x" } } }, hora = Math.floor(Date.now() / 1000);
+        const f = crypto.createHmac("sha256", LLAVE).update(`m.${hora}.${JSON.stringify(cuerpo)}`).digest("base64");
+        return s.pedir("/api/corte", cuerpo, { "webhook-id": "m", "webhook-timestamp": String(hora), "webhook-signature": `v1,${f}` });
+      };
+      const de = { from: "+525599998888" };
+      await avisar(llamada({ id: "ac_s", telephony_params: de }));
+      await espera(200);
+      motivo = "cita";
+      let v = await ver();
+      assert.deepEqual(v.llamadas.map((l) => [l.id, l.desde, l.bloqueado]), [["ac_s", "525599998888", false]]);
+      assert.ok((await panel("/estado", null)).json.eventos.some((e) => e.tipo === "llamada_sospechosa" && e.detalle.includes("525599998888")));
+      assert.equal((await entrar(de.from)).status, 200); // marcarla no bloquea sola
+
+      assert.equal((await s.pedir("/api/panel/bloqueo/525599998888", { bloqueado: true })).status, 401);
+      assert.equal((await panel("/bloqueo/abc", { bloqueado: true })).status, 400);
+      await panel("/bloqueo/525599998888", { bloqueado: true });
+      assert.equal((await ver()).llamadas[0].bloqueado, true);
+      assert.deepEqual([(await entrar(de.from)).status, (await entrar("+525511112222")).status, (await entrar(null)).status], [403, 200, 200]);
+      const antes = (await reporte()).llamadas;
+      await avisar(llamada({ id: "ac_t", status: "failed", telephony_params: de }));
+      assert.equal((await reporte()).llamadas, antes); // la rechazada no cuenta minutos
+
+      assert.equal((await panel("/sospechosas/ac_s/descartar", {})).json.ok, true);
+      assert.equal((await panel("/sospechosas/ac_1/descartar", {})).json.ok, false);
+      v = await ver();
+      assert.deepEqual([v.llamadas, v.otrosBloqueados], [[], ["525599998888"]]);
+      await panel("/bloqueo/525599998888", { bloqueado: false });
+      assert.equal((await entrar(de.from)).status, 200);
+      assert.deepEqual((await ver()).otrosBloqueados, []);
     });
 
     test("cada mes se corta a la medianoche de la clínica", async () => {

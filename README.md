@@ -114,6 +114,12 @@ Al colgar, Cartesia avisa a `POST /api/corte` (`call_ended`) y el bot guarda en 
 
 Cuenta solo llamadas por teléfono: suma los segundos del mes y redondea al minuto siguiente. Las llamadas anteriores a conectar el webhook no aparecen. Para enseñar el panel sin datos de clientes: `/panel.html?ejemplo`.
 
+### Llamadas sospechosas
+
+- **Durante la llamada:** las reglas están en `SEGURIDAD` (`agente/agente.js`). Con amenazas o exigencias de dinero, la asistente dice una frase neutral y cuelga. No da datos del personal.
+- **Al colgar:** la misma clasificación del reporte la marca como sospechosa. Aparece arriba en el panel, con número y hora, durante 30 días. No se manda ningún mensaje al dueño.
+- **Bloquear:** lo decide una persona desde el panel. A un número bloqueado, `/api/corte` le contesta 403 al aviso previo de Cartesia y la llamada no llega a la asistente. Necesita `initiation_webhook_id`. Si la base no responde en 2 segundos, la llamada entra. Los números ocultos no se pueden bloquear.
+
 ## Pruebas
 
 `npm test` enciende el servidor real y prueba las llamadas. Para probar también PostgreSQL: `DATABASE_URL_PRUEBAS=postgres://… npm test` (**borra** lo que haya en esa base).

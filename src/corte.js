@@ -4,7 +4,9 @@
 // Sirve para cualquier asistente de Cartesia con número de Twilio; solo hay que ponerle este webhook.
 import crypto from "node:crypto";
 import express from "express";
+import * as db from "./db.js";
 import { registrarLlamada } from "./registro.js";
+import { normalizarTelefono } from "./telefonos.js";
 
 const SECRETO = (process.env.CARTESIA_WEBHOOK_SECRETO || "").trim();
 const CUENTA = (process.env.TWILIO_ACCOUNT_SID || "").trim();
@@ -53,6 +55,16 @@ async function limitar(llamada) {
   console.log(`[corte] ${llamada} colgada por el bot`);
 }
 
+// Cartesia espera 5 segundos como máximo: si la base tarda o falla, la llamada entra. Es peor dejar fuera a un paciente.
+async function bloqueada({ type, data } = {}) {
+  const desde = type === "call_initiation" && normalizarTelefono(data?.telephony_params?.from);
+  if (!desde) return false;
+  try { return await Promise.race([db.estaBloqueado(desde), esperar(2000).then(() => false)]); } catch (e) {
+    console.error("[bloqueo]", e.message);
+    return false;
+  }
+}
+
 export function crearCorte() {
   const rutas = express.Router();
   rutas.post("/", async (req, res) => {
@@ -65,6 +77,11 @@ export function crearCorte() {
       }
       res.json({ ok: true });
       return pendiente?.().catch((e) => console.error(`[registro] sin clasificar: ${e.message}`));
+    }
+    // Sin una respuesta buena, Cartesia no pasa la llamada a la asistente: así se rechaza un número bloqueado.
+    if (await bloqueada(req.body)) {
+      console.log("[bloqueo] llamada rechazada");
+      return res.sendStatus(403);
     }
     // Cartesia espera la respuesta para contestar: primero se responde y luego se habla con Twilio. Un fallo aquí nunca tumba la llamada.
     res.json({ dynamic_variables: {} });

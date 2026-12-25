@@ -64,6 +64,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .llamada{display:grid;grid-template-columns:200px minmax(0,1fr) auto;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}
 .llamada small{display:block;color:var(--mute)}.dur{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.llamada{grid-template-columns:minmax(0,1fr) auto}.llamada>:nth-child(2){grid-row:2;grid-column:1/-1}}
+.alerta{border:2px solid #b3261e;border-radius:12px;padding:16px}.alerta h2{color:#b3261e;margin:0}.alerta p{margin:4px 0 8px}.alerta .cita:last-child{border:0;padding-bottom:0}
 .ejemplo{background:var(--acc);padding:8px 16px;text-align:center;font-weight:700}
 [hidden]{display:none!important}
 @page{margin:12mm}
@@ -86,6 +87,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
     <div class="barra" style="margin-bottom:20px"><select id="mes" aria-label="Mes del reporte"></select><button id="pdf">Imprimir o guardar en PDF</button></div>
     <div id="reporte"></div>
   </div>
+  <section class="alerta" id="sospechosas" hidden></section>
   <section class="kpis" id="kpis"></section>
   <div class="cols" id="ver-agenda">
     <section><h2>Agenda</h2><div id="citas"></div></section>
@@ -99,7 +101,7 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
   const $ = (i) => document.getElementById(i);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const EJEMPLO = new URLSearchParams(location.search).has("ejemplo");
-  let vista = "agenda", datos = null, delMes = null;
+  let haySospechosas = false, vista = "agenda", datos = null, delMes = null;
   let clave = localStorage.getItem("panel-clave") || "";
   const abiertos = new Set();
   async function api(ruta, cuerpo) {
@@ -154,11 +156,26 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
       pintar(datos);
     } catch {}
   }
-  const todo = () => cargar().then(cargarReporte);
+  async function cargarSospechosas() {
+    if (!datos) return;
+    try {
+      const { llamadas, otrosBloqueados } = await api("/sospechosas");
+      const bloqueo = (tel, si) => (tel && !EJEMPLO ? `<button data-bloq="${esc(tel)}" data-v="${si ? "" : "1"}">${si ? "Desbloquear" : "Bloquear número"}</button>` : "");
+      haySospechosas = llamadas.length + otrosBloqueados.length > 0;
+      $("sospechosas").innerHTML = `<h2>${llamadas.length ? "Llamadas sospechosas" : "Números bloqueados"}</h2>
+        ${llamadas.length ? `<p>No devuelva la llamada ni pague. Repórtela al 089, es anónimo. Si hay peligro inmediato, marque al 911.</p>` : ""}
+        ${llamadas.map((l) => `<div class="cita"><div class="h">${esc(l.cuando.split(" · ")[1])}<small>${esc(l.cuando.split(" · ")[0])}</small></div>
+          <div><b>${l.desde ? "+" + esc(l.desde) : "Número oculto"}</b>${l.bloqueado ? ` <span class="tag canc">bloqueado</span>` : ""}<small>${esc(l.resumen)}</small></div>
+          <div class="acc">${bloqueo(l.desde, l.bloqueado)}${EJEMPLO ? "" : `<button data-desc="${esc(l.id)}">No era sospechosa</button>`}</div></div>`).join("")}
+        ${otrosBloqueados.map((t) => `<div class="cita"><div class="h"></div><div><b>+${esc(t)}</b> <span class="tag canc">bloqueado</span></div><div class="acc">${bloqueo(t, true)}</div></div>`).join("")}`;
+      $("sospechosas").hidden = !haySospechosas || vista !== "agenda";
+    } catch {}
+  }
+  const todo = () => cargar().then(() => Promise.all([cargarReporte(), cargarSospechosas()]));
   function ver(v) {
     vista = v;
     document.querySelectorAll("[data-ver]").forEach((b) => b.setAttribute("aria-selected", b.dataset.ver === v));
-    $("ver-reporte").hidden = v !== "reporte"; $("ver-agenda").hidden = $("kpis").hidden = v !== "agenda";
+    $("ver-reporte").hidden = v !== "reporte"; $("ver-agenda").hidden = $("kpis").hidden = v !== "agenda"; $("sospechosas").hidden = !haySospechosas || v !== "agenda";
     if (v === "reporte") cargarReporte();
   }
   $("mes").addEventListener("change", () => { $("reporte").replaceChildren(); cargarReporte(); });
@@ -168,13 +185,15 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.ver) return ver(b.dataset.ver);
     if (b.dataset.rec) { b.disabled = true; const r = await api(`/recordatorio/${b.dataset.rec}`, {}); b.textContent = r.ok ? "Enviado ✓" : "Error"; if (!r.ok) b.title = r.error; setTimeout(cargar, 1200); }
+    if (b.dataset.bloq) { b.disabled = true; await api(`/bloqueo/${b.dataset.bloq}`, { bloqueado: !!b.dataset.v }); cargarSospechosas(); }
+    if (b.dataset.desc) { b.disabled = true; await api(`/sospechosas/${b.dataset.desc}/descartar`, {}); cargarSospechosas(); }
     if (b.dataset.can) { b.disabled = true; await api(`/cita/${b.dataset.can}/cancelar`, {}); cargar(); }
     if (b.dataset.pau) { await api(`/conversacion/${b.dataset.pau}/pausa`, { pausado: !!b.dataset.v }); cargar(); }
     if (b.dataset.env) { const inp = b.parentElement.querySelector("input"); if (!inp.value.trim()) return; b.disabled = true; await api(`/conversacion/${b.dataset.env}/responder`, { texto: inp.value }); inp.value = ""; inp.blur(); b.disabled = false; cargar(); }
   });
   if (EJEMPLO) { $("ejemplo").hidden = false; $("salir").hidden = $("simulador").hidden = true; }
   if (clave || EJEMPLO) todo(); else mostrarLogin();
-  if (!EJEMPLO) { setInterval(cargar, 5000); setInterval(cargarReporte, 60000); }
+  if (!EJEMPLO) { setInterval(cargar, 5000); setInterval(cargarReporte, 60000); setInterval(cargarSospechosas, 60000); }
 }
 </script>
 </body>

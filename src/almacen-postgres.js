@@ -56,6 +56,10 @@ CREATE TABLE IF NOT EXISTS llamadas (
   no_supo jsonb NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS llamadas_inicio ON llamadas (inicio);
+CREATE TABLE IF NOT EXISTS bloqueados (
+  telefono text PRIMARY KEY,
+  creado timestamptz NOT NULL DEFAULT now()
+);
 CREATE INDEX IF NOT EXISTS citas_creada ON citas (creada);
 CREATE TABLE IF NOT EXISTS hotel_solicitudes (
   id bigint GENERATED ALWAYS AS IDENTITY (START WITH 1001) PRIMARY KEY,
@@ -195,6 +199,11 @@ export async function crearPostgres(url) {
     async clasificarLlamada(id, { motivo, resumen, noSupo }) {
       await pool.query("UPDATE llamadas SET motivo = $2, resumen = $3, no_supo = $4 WHERE id = $1", [id, motivo, resumen, JSON.stringify(noSupo)]);
     },
+    async descartarSospecha(id) { return (await filas("UPDATE llamadas SET motivo = 'otro' WHERE id = $1 AND motivo = 'sospechosa' RETURNING id", [id])).length > 0; },
+    async bloquear(telefono) { await pool.query("INSERT INTO bloqueados (telefono) VALUES ($1) ON CONFLICT DO NOTHING", [telefono]); },
+    async desbloquear(telefono) { await pool.query("DELETE FROM bloqueados WHERE telefono = $1", [telefono]); },
+    async estaBloqueado(telefono) { return (await filas("SELECT 1 FROM bloqueados WHERE telefono = $1", [telefono])).length > 0; },
+    async bloqueados() { return (await filas("SELECT telefono FROM bloqueados ORDER BY creado DESC")).map((f) => f.telefono); },
     async llamadasEntre(desde, hasta) { return (await filas("SELECT * FROM llamadas WHERE inicio >= $1 AND inicio < $2", [desde, hasta])).map(aLlamada); },
     async citasCreadasEntre(desde, hasta) { return (await filas(`SELECT ${CITA} FROM citas WHERE creada >= $1 AND creada < $2`, [desde, hasta])).map(aCita); },
 
@@ -215,6 +224,6 @@ export async function crearPostgres(url) {
     },
 
     // Limpia la demo de la clínica; las solicitudes del hotel se quedan.
-    async borrarTodo() { await pool.query("TRUNCATE citas, mensajes, conversaciones, eventos, llamadas"); },
+    async borrarTodo() { await pool.query("TRUNCATE citas, mensajes, conversaciones, eventos, llamadas, bloqueados"); },
   };
 }
