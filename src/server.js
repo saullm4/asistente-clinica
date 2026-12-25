@@ -130,15 +130,19 @@ panel.use((req, res, next) => (CLAVE_PANEL && req.get("x-clave") === CLAVE_PANEL
 
 panel.get("/estado", async (_req, res) => {
   const hoy = agenda.ahoraLocal().fecha;
-  const [citas, conversaciones, eventos] = await Promise.all([
+  const [citas, conversaciones, eventos, cierres] = await Promise.all([
     db.citasDesde(new Date(Date.now() - 30 * 864e5).toISOString()), db.conversaciones(), db.eventos(50),
+    db.cierresEntre(new Date().toISOString(), new Date(Date.now() + 800 * 864e5).toISOString()),
   ]);
+  const bloqueada = (c) => { const ini = Date.parse(c.inicioUTC); return cierres.some((x) => ini < Date.parse(x.fin) && ini + c.duracion * 60000 > Date.parse(x.inicio)); };
   res.json({
     clinica: { nombre: agenda.clinica.nombre, asistente: agenda.clinica.asistente },
     whatsapp: wa.configurado,
     permanentes: db.permanente,
     hoy,
-    citas: citas.map((c) => ({ ...c, cuando: `${agenda.fechaBonita(c.fecha)} · ${agenda.horaBonita(c.hora)}` })),
+    servicios: agenda.clinica.servicios.map((s) => ({ nombre: s.nombre, duracion: s.duracion, precio: s.precio })),
+    citas: citas.map((c) => ({ ...c, cuando: `${agenda.fechaBonita(c.fecha)} · ${agenda.horaBonita(c.hora)}`, enBloqueo: bloqueada(c) })),
+    cierres: cierres.map((x) => ({ ...x, cuando: agenda.cuandoCierra(x) })),
     conversaciones,
     eventos,
   });
@@ -164,6 +168,33 @@ panel.post("/recordatorio/:id", async (req, res) => {
   if (!cita) return res.status(404).json({ error: "No existe" });
   res.json(await recordatorios.enviarRecordatorio(cita, 1440, { forzar: true }));
 });
+
+// ---------- Citas que anota la recepción y horarios bloqueados ----------
+// Todo pasa por la misma agenda que usa la asistente: si ella ganó la hora hace un segundo, aquí ya no se guarda.
+const texto = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+panel.get("/horarios", async (req, res) => {
+  res.json(await agenda.horariosDisponibles(texto(req.query.fecha, 10), texto(req.query.servicio, 80), { recepcion: true, ignorarCitaId: texto(req.query.cita, 10) }));
+});
+panel.post("/cita", async (req, res) => {
+  const b = req.body || {}, nombre = texto(b.nombre, 80), telefono = normalizarTelefono(b.telefono);
+  if (nombre.length < 2) return res.json({ error: "Falta el nombre del paciente." });
+  if (!/^52\d{10}$/.test(telefono)) return res.json({ error: "El celular debe tener 10 dígitos." });
+  res.json(await agenda.agendar({
+    nombre, telefono, servicio: texto(b.servicio, 80), fecha: texto(b.fecha, 10), hora: texto(b.hora, 5),
+    canal: "recepcion", recepcion: { confirmado: b.confirmado === true },
+  }));
+});
+panel.post("/cita/:id/cambiar", async (req, res) => {
+  const cita = await db.buscarCita(req.params.id);
+  if (!cita) return res.status(404).json({ error: "No existe" });
+  const b = req.body || {};
+  res.json(await agenda.reagendar({ telefono: cita.telefono, id: cita.id, fecha: texto(b.fecha, 10), hora: texto(b.hora, 5), recepcion: { confirmado: b.confirmado === true } }));
+});
+panel.post("/cierre", async (req, res) => {
+  const { desde, hasta, motivo } = req.body || {};
+  res.json(await agenda.bloquearHorario({ desde, hasta, motivo: texto(motivo, 80) }));
+});
+panel.post("/cierre/:id/quitar", async (req, res) => res.json(await agenda.desbloquearHorario(req.params.id)));
 
 panel.post("/cita/:id/cancelar", async (req, res) => {
   const cita = await db.buscarCita(req.params.id);

@@ -68,6 +68,12 @@ Pon en `DATABASE_URL` la dirección de cualquier PostgreSQL y reinicia: las tabl
 
 Con la base puesta: `PANEL_CLAVE` es obligatoria, el simulador público se apaga (`SIMULADOR=si` lo prende) y no se puede borrar todo desde el panel. Si la base no responde al arrancar, el servidor no enciende, para no aceptar citas que se perderían. La propia base impide que dos citas se encimen.
 
+## Citas de la recepción y horarios bloqueados
+
+En el panel, **Nueva cita** y **Cambiar** usan la misma agenda que la asistente: si las dos quieren la misma hora, solo se guarda la primera. Recepción puede usar cualquier hora; si está bloqueada, en la comida o fuera de horario, el panel pide confirmar. Encima de otra cita no deja nunca.
+
+**Bloquear horario** (tabla `cierres`) hace que la asistente no ofrezca ni acepte esas horas. No cancela las citas que ya estaban: las marca. El motivo solo se ve en el panel. Las citas de recepción no cuentan en el reporte del mes, que mide a la asistente.
+
 ## Llamadas (agente de voz de ElevenLabs)
 
 El agente usa seis herramientas, `POST /api/llamadas/…`: `horarios`, `agendar`, `buscar`, `cambiar`, `cancelar` y `recado`. Todas exigen la cabecera `x-clave-llamadas`. La clave completa vive como secreto en ElevenLabs; aquí solo se guarda su huella SHA-256 en `llamadas_clave_sha256` de `clinica.json` (o `LLAMADAS_CLAVE_SHA256`).

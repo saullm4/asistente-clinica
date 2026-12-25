@@ -26,6 +26,14 @@ CREATE TABLE IF NOT EXISTS citas (
 ALTER TABLE citas ADD COLUMN IF NOT EXISTS llamada_desde text;
 CREATE INDEX IF NOT EXISTS citas_telefono ON citas (telefono) WHERE estado = 'confirmada';
 CREATE INDEX IF NOT EXISTS citas_inicio ON citas (inicio);
+CREATE TABLE IF NOT EXISTS cierres (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  inicio timestamptz NOT NULL,
+  fin timestamptz NOT NULL CHECK (fin > inicio),
+  motivo text NOT NULL DEFAULT '',
+  creado timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS cierres_fin ON cierres (fin);
 CREATE TABLE IF NOT EXISTS conversaciones (
   telefono text PRIMARY KEY,
   nombre text,
@@ -80,6 +88,7 @@ const aCita = (f) => f && {
   fecha: f.fecha, hora: f.hora, inicioUTC: f.inicio.toISOString(), notas: f.notas, estado: f.estado, canal: f.canal,
   llamadaId: f.llamada_id, llamadaDesde: f.llamada_desde, creada: f.creada.toISOString(), canceladaEn: f.cancelada_en?.toISOString() ?? null, recordatorios: f.recordatorios,
 };
+const aCierre = (f) => f && { id: f.id, inicio: f.inicio.toISOString(), fin: f.fin.toISOString(), motivo: f.motivo };
 const aLlamada = (f) => ({ id: f.id, desde: f.desde, inicio: f.inicio.toISOString(), segundos: f.segundos, motivo: f.motivo, resumen: f.resumen, noSupo: f.no_supo });
 const aMensaje = (m) => ({ role: m.role, content: m.content, ts: m.ts.toISOString() });
 const aSolicitud = (f) => f && {
@@ -138,15 +147,30 @@ export async function crearPostgres(url) {
     async citasDesde(iso) { return (await filas(`SELECT ${CITA} FROM citas WHERE inicio >= $1 ORDER BY inicio`, [iso])).map(aCita); },
     async buscarCita(id) { return aCita((await filas(`SELECT ${CITA} FROM citas WHERE id = $1`, [id]))[0]) ?? null; },
     async existeFolio(id) { return (await filas("SELECT 1 FROM citas WHERE id = $1", [id])).length > 0; },
-    agregarCita: (c) => siNoSeEncima(
+    // Regresan null si choca con otra cita o con un horario bloqueado (salvo que recepción decida ponerla ahí).
+    agregarCita: (c, { sobreCierre = false } = {}) => siNoSeEncima(
       `INSERT INTO citas (id, telefono, nombre, servicio, precio, duracion, fecha, hora, inicio, fin, notas, canal, llamada_id, llamada_desde)
-       VALUES ($1, $2, $3, $4, $5, $6::int, $7, $8, $9::timestamptz, $9::timestamptz + make_interval(mins => $6::int), $10, $11, $12, $13) RETURNING ${CITA}`,
-      [c.id, c.telefono, c.nombre, c.servicio, c.precio, c.duracion, c.fecha, c.hora, c.inicioUTC, c.notas, c.canal, c.llamadaId, c.llamadaDesde]),
-    moverCita: (id, { fecha, hora, inicioUTC }) => siNoSeEncima(
+       SELECT $1, $2, $3, $4, $5::int, $6::int, $7::date, $8::time, $9::timestamptz, $9::timestamptz + make_interval(mins => $6::int), $10, $11, $12, $13
+       WHERE $14::boolean OR NOT EXISTS (SELECT 1 FROM cierres WHERE inicio < $9::timestamptz + make_interval(mins => $6::int) AND fin > $9::timestamptz)
+       RETURNING ${CITA}`,
+      [c.id, c.telefono, c.nombre, c.servicio, c.precio, c.duracion, c.fecha, c.hora, c.inicioUTC, c.notas, c.canal, c.llamadaId, c.llamadaDesde, sobreCierre]),
+    moverCita: (id, { fecha, hora, inicioUTC }, { sobreCierre = false } = {}) => siNoSeEncima(
       `UPDATE citas SET fecha = $2, hora = $3, inicio = $4::timestamptz, fin = $4::timestamptz + make_interval(mins => duracion), recordatorios = '{}'
-       WHERE id = $1 AND estado = 'confirmada' RETURNING ${CITA}`, [id, fecha, hora, inicioUTC]),
+       WHERE id = $1 AND estado = 'confirmada'
+         AND ($5::boolean OR NOT EXISTS (SELECT 1 FROM cierres x WHERE x.inicio < $4::timestamptz + make_interval(mins => citas.duracion) AND x.fin > $4::timestamptz))
+       RETURNING ${CITA}`, [id, fecha, hora, inicioUTC, sobreCierre]),
     async cancelarCita(id) {
       return aCita((await filas(`UPDATE citas SET estado = 'cancelada', cancelada_en = now() WHERE id = $1 AND estado = 'confirmada' RETURNING ${CITA}`, [id]))[0]) ?? null;
+    },
+
+    // ---------- Horarios bloqueados ----------
+    async cierresEntre(desde, hasta) { return (await filas("SELECT * FROM cierres WHERE inicio < $2 AND fin > $1 ORDER BY inicio", [desde, hasta])).map(aCierre); },
+    async agregarCierre({ inicio, fin, motivo }) {
+      return aCierre((await filas("INSERT INTO cierres (inicio, fin, motivo) VALUES ($1, $2, $3) RETURNING *", [inicio, fin, motivo]))[0]);
+    },
+    async quitarCierre(id) {
+      if (!/^\d{1,15}$/.test(id)) return null;
+      return aCierre((await filas("DELETE FROM cierres WHERE id = $1 RETURNING *", [id]))[0]) ?? null;
     },
 
     // ---------- Recordatorios ----------
@@ -224,6 +248,6 @@ export async function crearPostgres(url) {
     },
 
     // Limpia la demo de la clínica; las solicitudes del hotel se quedan.
-    async borrarTodo() { await pool.query("TRUNCATE citas, mensajes, conversaciones, eventos, llamadas, bloqueados"); },
+    async borrarTodo() { await pool.query("TRUNCATE citas, cierres, mensajes, conversaciones, eventos, llamadas, bloqueados"); },
   };
 }

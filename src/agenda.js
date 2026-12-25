@@ -93,17 +93,27 @@ function esFecha(f) {
   const d = new Date(`${f}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f;
 }
+const esHora = (h) => /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
 function ocupa(cita) {
   const ini = aMin(cita.hora);
   return [ini, ini + cita.duracion];
 }
 
-export async function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId } = {}) {
+// Lo que recepción bloqueó de ese día, en minutos desde la medianoche.
+async function bloqueosDe(fecha) {
+  const cierres = await db.cierresEntre(aUTC(fecha, "00:00").toISOString(), aUTC(sumarDias(fecha, 1), "00:00").toISOString());
+  return cierres.map((x) => {
+    const a = partes(new Date(x.inicio)), b = partes(new Date(x.fin));
+    return { ...x, tramo: [a.fecha < fecha ? 0 : aMin(a.hora), b.fecha > fecha ? 1440 : aMin(b.hora)] };
+  });
+}
+
+export async function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId, recepcion = false } = {}) {
   if (!esFecha(fecha)) return { error: "Fecha inválida. Usa el formato AAAA-MM-DD." };
   const servicio = buscarServicio(servicioNombre) || clinica.servicios[0];
   const hoy = ahoraLocal();
   if (fecha < hoy.fecha) return { fecha, horarios: [], motivo: "Esa fecha ya pasó." };
-  if (fecha > sumarDias(hoy.fecha, clinica.dias_maximos_para_agendar ?? 30))
+  if (!recepcion && fecha > sumarDias(hoy.fecha, clinica.dias_maximos_para_agendar ?? 30))
     return { fecha, horarios: [], motivo: "Solo se puede agendar con un mes de anticipación como máximo." };
   if ((clinica.dias_cerrados || []).includes(fecha)) return { fecha, horarios: [], motivo: "La clínica está cerrada ese día." };
   const rango = clinica.horario[DIAS[diaSemana(fecha)]];
@@ -112,8 +122,9 @@ export async function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId
   const paso = clinica.intervalo_minutos || 30;
   const [abre, cierra] = rango.map(aMin);
   const comida = clinica.comida ? clinica.comida.map(aMin) : null;
-  const ocupadas = (await db.citasDeFecha(fecha)).filter((c) => c.id !== ignorarCitaId).map(ocupa);
-  const minimo = fecha === hoy.fecha ? aMin(hoy.hora) + 60 : -1; // hoy: al menos 1 h de anticipación
+  const [citas, bloqueos] = await Promise.all([db.citasDeFecha(fecha), bloqueosDe(fecha)]);
+  const ocupadas = [...citas.filter((c) => c.id !== ignorarCitaId).map(ocupa), ...bloqueos.map((x) => x.tramo)];
+  const minimo = fecha === hoy.fecha ? aMin(hoy.hora) + (recepcion ? 0 : 60) : -1; // hoy: al menos 1 h de anticipación, salvo en recepción
 
   const horarios = [];
   for (let t = abre; t + servicio.duracion <= cierra; t += paso) {
@@ -131,7 +142,7 @@ export async function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId
 
 // El primer día con espacio después de una fecha, para no hacer que el cliente adivine.
 export async function siguienteDiaConLugar(fecha, servicio) {
-  for (let i = 1; i <= 7; i++) {
+  for (let i = 1; i <= 31; i++) { // un mes, por si hay vacaciones bloqueadas
     const d = await horariosDisponibles(sumarDias(fecha, i), servicio);
     if (d.horarios?.length) return d;
   }
@@ -144,25 +155,52 @@ const ocupado = async (fecha, hora, servicio, opciones) => {
   return { error: `Las ${hora} ya no está disponible el ${fechaBonita(fecha)}.`, horarios_disponibles: (disp.horarios || []).slice(0, 12) };
 };
 
+// Por qué no se puede usar esa hora, o null si se puede. Sofía solo da las horas libres de la lista.
+// Recepción puede poner cualquier hora (con aviso si está bloqueada o fuera de horario), menos encima de otra cita.
+async function impedimento(fecha, hora, servicio, { recepcion = null, ignorarCitaId } = {}) {
+  if (!recepcion) {
+    const disp = await horariosDisponibles(fecha, servicio.nombre, { ignorarCitaId });
+    if (disp.error) return disp;
+    return disp.horarios.includes(hora) ? null : ocupado(fecha, hora, servicio.nombre, { ignorarCitaId });
+  }
+  if (!esFecha(fecha)) return { error: "Falta la fecha." };
+  if (!esHora(hora)) return { error: "Falta la hora." };
+  const hoy = ahoraLocal().fecha;
+  if (fecha < hoy) return { error: "Esa fecha ya pasó." };
+  if (fecha > sumarDias(hoy, 366)) return { error: "Esa fecha está a más de un año. Revisa el año." };
+  const ini = aMin(hora), fin = ini + servicio.duracion;
+  if (fin > 1440) return { error: "La cita terminaría después de la medianoche." };
+  const [citas, bloqueos] = await Promise.all([db.citasDeFecha(fecha), bloqueosDe(fecha)]);
+  const otra = citas.find((c) => c.id !== ignorarCitaId && ini < ocupa(c)[1] && fin > ocupa(c)[0]);
+  if (otra) return { error: `No se guardó: choca con la cita de ${otra.nombre} (${horaBonita(otra.hora)} a ${horaBonita(aHora(ocupa(otra)[1]))}). Elige otra hora.` };
+  if (recepcion.confirmado) return null;
+  const bloqueo = bloqueos.find((x) => ini < x.tramo[1] && fin > x.tramo[0]);
+  if (bloqueo) return { aviso: `Ese horario está bloqueado${bloqueo.motivo ? ` (${bloqueo.motivo})` : ""}.` };
+  const rango = (clinica.dias_cerrados || []).includes(fecha) ? null : clinica.horario[DIAS[diaSemana(fecha)]];
+  if (!rango) return { aviso: "La clínica no abre ese día." };
+  if (ini < aMin(rango[0]) || fin > aMin(rango[1])) return { aviso: "Queda fuera del horario de la clínica." };
+  if (clinica.comida && ini < aMin(clinica.comida[1]) && fin > aMin(clinica.comida[0])) return { aviso: "Se cruza con la hora de comida." };
+  return null;
+}
+
 export const citasDe = (telefono) => db.citasDeTelefonos(variantes(telefono));
 export const citasLlamandoDesde = (telefono) => db.citasLlamandoDesde(variantes(telefono));
 
-export async function agendar({ telefono, nombre, servicio, fecha, hora, notas, canal = "whatsapp", llamadaId = null, llamadaDesde = null, piezas = 1 }) {
+export async function agendar({ telefono, nombre, servicio, fecha, hora, notas, canal = "whatsapp", llamadaId = null, llamadaDesde = null, piezas = 1, recepcion = null }) {
   const s = buscarServicio(servicio);
   if (!s) return { error: `No existe el servicio "${servicio}". Servicios: ${clinica.servicios.map((x) => x.nombre).join(", ")}` };
   // Si la misma petición llega dos veces, se regresa la cita que ya quedó en lugar de decir "ocupado".
   const repetida = (await citasDe(telefono)).find((c) => c.fecha === fecha && c.hora === hora && c.servicio === s.nombre && normalizar(c.nombre) === normalizar(nombre));
   if (repetida) return { ok: true, cita: resumen(repetida) };
-  const disp = await horariosDisponibles(fecha, s.nombre);
-  if (disp.error) return disp;
-  if (!disp.horarios.includes(hora)) return ocupado(fecha, hora, s.nombre);
+  const no = await impedimento(fecha, hora, s, { recepcion });
+  if (no) return no;
   const cita = await db.agregarCita({
     id: await db.nuevoFolio(), telefono, nombre: nombre.trim(), servicio: s.nombre, precio: s.precio * piezas, duracion: s.duracion,
     fecha, hora, notas: notas || "", estado: "confirmada", canal, llamadaId, llamadaDesde,
     inicioUTC: aUTC(fecha, hora).toISOString(), creada: new Date().toISOString(), recordatorios: {},
-  });
+  }, { sobreCierre: Boolean(recepcion?.confirmado) });
   if (!cita) return ocupado(fecha, hora, s.nombre); // alguien la ganó hace un instante
-  await db.registrarEvento("cita_agendada", `${cita.nombre} · ${cita.servicio} · ${fechaBonita(fecha)} ${horaBonita(hora)}`);
+  await db.registrarEvento("cita_agendada", `${cita.nombre} · ${cita.servicio} · ${fechaBonita(fecha)} ${horaBonita(hora)}${recepcion ? " · anotada en recepción" : ""}`);
   return { ok: true, cita: resumen(cita) };
 }
 
@@ -180,16 +218,49 @@ export async function cancelar({ telefono, id }) {
   return { ok: true, cancelada: resumen(c) };
 }
 
-export async function reagendar({ telefono, id, fecha, hora }) {
+export async function reagendar({ telefono, id, fecha, hora, recepcion = null }) {
   const c = await citaPropia(telefono, id);
   if (!c) return SIN_CITA;
-  const disp = await horariosDisponibles(fecha, c.servicio, { ignorarCitaId: c.id });
-  if (disp.error) return disp;
-  if (!disp.horarios.includes(hora)) return ocupado(fecha, hora, c.servicio, { ignorarCitaId: c.id });
-  const nueva = await db.moverCita(c.id, { fecha, hora, inicioUTC: aUTC(fecha, hora).toISOString() });
+  const no = await impedimento(fecha, hora, { nombre: c.servicio, duracion: c.duracion }, { recepcion, ignorarCitaId: c.id });
+  if (no) return no;
+  const nueva = await db.moverCita(c.id, { fecha, hora, inicioUTC: aUTC(fecha, hora).toISOString() }, { sobreCierre: Boolean(recepcion?.confirmado) });
   if (!nueva) return ocupado(fecha, hora, c.servicio, { ignorarCitaId: c.id });
   await db.registrarEvento("cita_reagendada", `${c.nombre} · de ${fechaBonita(c.fecha)} ${horaBonita(c.hora)} a ${fechaBonita(fecha)} ${horaBonita(hora)}`);
   return { ok: true, cita: resumen(nueva) };
+}
+
+// ---------- Horarios bloqueados por recepción ----------
+export async function bloquearHorario({ desde, hasta, motivo }) {
+  if (!esFecha(desde?.fecha) || !esFecha(hasta?.fecha) || !esHora(desde.hora) || !(esHora(hasta.hora) || hasta.hora === "24:00")) return { error: "Faltan la fecha y la hora." };
+  const inicio = aUTC(desde.fecha, desde.hora);
+  const fin = hasta.hora === "24:00" ? aUTC(sumarDias(hasta.fecha, 1), "00:00") : aUTC(hasta.fecha, hasta.hora);
+  if (fin <= inicio) return { error: "El final debe ser después del inicio." };
+  if (fin <= new Date()) return { error: "Ese horario ya pasó." };
+  if (fin - inicio > 366 * 864e5) return { error: "Se puede bloquear un año como máximo." };
+  const cierre = await db.agregarCierre({ inicio: inicio.toISOString(), fin: fin.toISOString(), motivo });
+  await db.registrarEvento("horario_bloqueado", describirCierre(cierre));
+  // Las citas que ya estaban ahí no se cancelan solas: se avisa cuántas son para que recepción hable con esos pacientes.
+  const dentro = (await db.citasDesde(new Date(inicio - 864e5).toISOString())).filter((c) => {
+    const ini = Date.parse(c.inicioUTC);
+    return c.estado === "confirmada" && ini < fin && ini + c.duracion * 60000 > inicio;
+  });
+  return { ok: true, citasDentro: dentro.length };
+}
+
+export async function desbloquearHorario(id) {
+  const cierre = await db.quitarCierre(id);
+  if (!cierre) return { error: "Ese bloqueo ya no existe." };
+  await db.registrarEvento("horario_desbloqueado", describirCierre(cierre));
+  return { ok: true };
+}
+
+const describirCierre = (x) => [cuandoCierra(x), x.motivo].filter(Boolean).join(" · ");
+export function cuandoCierra({ inicio, fin }) {
+  const a = partes(new Date(inicio)), b = partes(new Date(fin));
+  const ultimo = b.hora === "00:00" ? sumarDias(b.fecha, -1) : b.fecha; // hasta medianoche = todo ese día
+  if (a.hora === "00:00" && b.hora === "00:00") return a.fecha === ultimo ? `${fechaBonita(a.fecha)} · todo el día` : `${fechaBonita(a.fecha)} al ${fechaBonita(ultimo)}`;
+  const hastaHora = b.hora === "00:00" ? "medianoche" : horaBonita(b.hora);
+  return a.fecha === ultimo ? `${fechaBonita(a.fecha)} · ${horaBonita(a.hora)} a ${hastaHora}` : `${fechaBonita(a.fecha)} ${horaBonita(a.hora)} al ${fechaBonita(ultimo)} ${hastaHora}`;
 }
 
 export function resumen(c) {

@@ -64,6 +64,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .llamada{display:grid;grid-template-columns:200px minmax(0,1fr) auto;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}
 .llamada small{display:block;color:var(--mute)}.dur{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.llamada{grid-template-columns:minmax(0,1fr) auto}.llamada>:nth-child(2){grid-row:2;grid-column:1/-1}}
+.cita.cierre{background:repeating-linear-gradient(135deg,#f4f5f7 0 8px,#fff 8px 16px)}
+@media(max-width:600px){.cita{grid-template-columns:92px minmax(0,1fr)}.cita .acc{grid-column:1/-1;justify-content:flex-start}}
+dialog{border:0;border-radius:16px;padding:0;width:min(480px,calc(100vw - 24px));color:var(--ink)}dialog::backdrop{background:rgba(16,20,24,.5)}
+dialog form{display:grid;gap:14px;padding:24px}dialog h2,dialog p{margin:0}dialog label{display:grid;gap:4px;font-weight:700;font-size:14px}
+dialog input,dialog select{font:inherit;font-weight:400;font-size:16px;padding:8px 12px;min-height:44px;width:100%;border:1px solid #8a929c;border-radius:8px;background:#fff;color:inherit}
+dialog label.marca{display:flex;align-items:center;gap:10px;font-size:16px}.marca input{width:20px;min-height:20px}
+.dos{display:grid;grid-template-columns:1fr 1fr;gap:12px}.nota{color:var(--mute);font-size:14px}
+.libres{display:flex;flex-wrap:wrap;gap:6px;max-height:148px;overflow:auto;padding:3px}.libres button{font-variant-numeric:tabular-nums}.libres button[aria-pressed=true]{background:var(--ink);color:#fff}
+.aviso{padding:10px 12px;border-radius:8px;background:#fde2e2;font-size:15px}.aviso.duda{background:#fff3c4}.aviso.bien{background:#d9fdd3}
 .alerta{border:2px solid #b3261e;border-radius:12px;padding:16px}.alerta h2{color:#b3261e;margin:0}.alerta p{margin:4px 0 8px}.alerta .cita:last-child{border:0;padding-bottom:0}
 .ejemplo{background:var(--acc);padding:8px 16px;text-align:center;font-weight:700}
 [hidden]{display:none!important}
@@ -90,11 +99,34 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   <section class="alerta" id="sospechosas" hidden></section>
   <section class="kpis" id="kpis"></section>
   <div class="cols" id="ver-agenda">
-    <section><h2>Agenda</h2><div id="citas"></div></section>
+    <section><div class="barra" style="margin-bottom:12px"><h2 style="margin:0">Agenda</h2><div class="acc" id="anotar" hidden><button class="pri" id="nueva">Nueva cita</button><button id="bloquear">Bloquear horario</button></div></div><div id="citas"></div></section>
     <section><h2>Conversaciones</h2><div id="convs"></div><h2 style="margin-top:24px">Actividad</h2><div id="eventos"></div></section>
   </div>
 </main>
 </div>
+<dialog id="dlg-cita" aria-labelledby="cita-titulo"><form novalidate>
+  <h2 id="cita-titulo"></h2>
+  <p id="cita-cual" class="nota"></p>
+  <div id="cita-datos" style="display:grid;gap:14px">
+    <label>Nombre completo<input name="nombre" maxlength="80" autocomplete="off"></label>
+    <label>Celular (10 dígitos)<input name="telefono" type="tel" inputmode="numeric" maxlength="20" autocomplete="off"></label>
+    <label>Servicio<select name="servicio"></select></label>
+  </div>
+  <div class="dos"><label>Fecha<input name="fecha" type="date"></label><label>Hora<input name="hora" type="time"></label></div>
+  <div><p class="nota" id="libres-titulo"></p><div class="libres" id="libres"></div></div>
+  <p class="aviso" role="alert" hidden></p>
+  <div class="acc"><button type="button" data-cerrar>Cerrar</button><button class="pri" data-guardar>Guardar</button></div>
+</form></dialog>
+<dialog id="dlg-cierre" aria-labelledby="cierre-titulo"><form novalidate>
+  <h2 id="cierre-titulo">Bloquear horario</h2>
+  <p class="nota"><span id="cierre-asistente"></span> no dará citas en ese horario. Las que ya estén agendadas no se cancelan.</p>
+  <label class="marca"><input name="todo" type="checkbox">Todo el día</label>
+  <div class="dos"><label><span id="cierre-desde"></span><input name="desde" type="date"></label><label id="cierre-hasta">Hasta el día<input name="hasta" type="date"></label></div>
+  <div class="dos" id="cierre-horas"><label>De<input name="de" type="time"></label><label>A<input name="a" type="time"></label></div>
+  <label>Motivo (opcional, solo se ve aquí)<input name="motivo" maxlength="80" placeholder="Vacaciones, junta, el doctor no está…" autocomplete="off"></label>
+  <p class="aviso" role="alert" hidden></p>
+  <div class="acc"><button type="button" data-cerrar>Cerrar</button><button class="pri" data-guardar>Bloquear</button></div>
+</form></dialog>
 <script type="module">
 import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from "./reporte.js";
 {
@@ -124,12 +156,15 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
     const kp = [["Citas hoy", deHoy.length, 1], ["Próximas citas", futuras.length], ["Conversaciones", d.conversaciones.length], ["Recordatorios enviados", recs]];
     if (delMes) kp.push(["Minutos usados este mes", delMes.minutos.toLocaleString("es-MX"), 0, `${medidor(delMes)}<small>${avisoMinutos(delMes)}</small>`]);
     $("kpis").innerHTML = kp.map(([l, v, hi, extra = ""]) => `<div class="kpi ${hi ? "hi" : ""}"><b>${v}</b>${l}${extra}</div>`).join("");
-    const lista = d.citas.filter((c) => c.estado !== "confirmada" || new Date(c.inicioUTC) > Date.now() - 864e5);
-    $("citas").innerHTML = lista.length ? lista.map((c) => `
+    $("anotar").hidden = EJEMPLO;
+    const lista = [...d.citas.filter((c) => c.estado !== "confirmada" || new Date(c.inicioUTC) > Date.now() - 864e5), ...(d.cierres || []).map((x) => ({ ...x, cierre: true, inicioUTC: x.inicio }))]
+      .sort((a, b) => a.inicioUTC.localeCompare(b.inicioUTC));
+    $("citas").innerHTML = lista.length ? lista.map((c) => c.cierre ? `
+      <div class="cita cierre"><div class="h">Bloqueado</div><div><b>${esc(c.cuando)}</b>${c.motivo ? `<small>${esc(c.motivo)}</small>` : ""}</div><div class="acc"><button data-quitar="${esc(c.id)}">Quitar bloqueo</button></div></div>` : `
       <div class="cita">
         <div class="h">${esc(c.cuando.split(" · ")[1])}<small>${esc(c.cuando.split(" · ")[0])}</small></div>
-        <div><b>${esc(c.nombre)}</b> <span class="tag ${c.estado === "cancelada" ? "canc" : "ok"}">${esc(c.estado)}</span>${c.canal === "llamada" ? ` <span class="tag">por llamada</span>` : ""}<small>${esc(c.servicio)} · $${Number(c.precio).toLocaleString("es-MX")} · folio ${esc(c.id)}${c.notas ? " · " + esc(c.notas) : ""}</small><small>${esc(c.telefono.startsWith("sim-") ? "simulador" : "+" + c.telefono)}</small></div>
-        <div class="acc">${c.estado === "confirmada" && !EJEMPLO ? `<button data-rec="${esc(c.id)}">Enviar recordatorio</button><button data-can="${esc(c.id)}">Cancelar</button>` : ""}</div>
+        <div><b>${esc(c.nombre)}</b> <span class="tag ${c.estado === "cancelada" ? "canc" : "ok"}">${esc(c.estado)}</span>${c.canal === "llamada" ? ` <span class="tag">por llamada</span>` : c.canal === "recepcion" ? ` <span class="tag">recepción</span>` : ""}${c.enBloqueo && c.estado === "confirmada" ? ` <span class="tag canc">en horario bloqueado</span>` : ""}<small>${esc(c.servicio)} · $${Number(c.precio).toLocaleString("es-MX")} · folio ${esc(c.id)}${c.notas ? " · " + esc(c.notas) : ""}</small><small>${esc(c.telefono.startsWith("sim-") ? "simulador" : "+" + c.telefono)}</small></div>
+        <div class="acc">${c.estado === "confirmada" && !EJEMPLO ? `<button data-cam="${esc(c.id)}">Cambiar</button><button data-rec="${esc(c.id)}">Enviar recordatorio</button><button data-can="${esc(c.id)}">Cancelar</button>` : ""}</div>
       </div>`).join("") : `<p class="vacio">Aún no hay citas.</p>`;
     $("convs").innerHTML = d.conversaciones.length ? d.conversaciones.map((c) => `
       <details class="conv" data-tel="${esc(c.telefono)}" ${abiertos.has(c.telefono) ? "open" : ""}>
@@ -143,6 +178,7 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
   async function cargar() {
     if (document.activeElement?.closest?.(".resp")) return; // no repintar mientras escribes
     try { datos = await api("/estado"); pintar(datos); } catch {}
+    if (dCita.open) verLibres(); // la asistente pudo dar una de esas horas hace un momento
   }
   // Las cifras del mes cambian poco: se piden cada minuto, no cada 5 segundos.
   async function cargarReporte() {
@@ -171,6 +207,81 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
       $("sospechosas").hidden = !haySospechosas || vista !== "agenda";
     } catch {}
   }
+
+  // ---------- Anotar o cambiar una cita, y bloquear horarios ----------
+  const hora12 = (h) => { const [a, m] = h.split(":").map(Number); return `${a % 12 || 12}:${String(m).padStart(2, "0")} ${a < 12 ? "a. m." : "p. m."}`; };
+  const dCita = $("dlg-cita"), fCita = dCita.querySelector("form"), dCierre = $("dlg-cierre"), fCierre = dCierre.querySelector("form");
+  let cambiando = null, porConfirmar = false, pedido = 0;
+  function avisar(f, texto = "", clase = "") { const p = f.querySelector(".aviso"); p.className = `aviso ${clase}`; p.textContent = texto; p.hidden = !texto; }
+  function sinConfirmar() { porConfirmar = false; fCita.querySelector("[data-guardar]").textContent = "Guardar"; avisar(fCita); }
+  const marcarHora = () => $("libres").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.hora === fCita.hora.value));
+  async function verLibres() {
+    const n = ++pedido, fecha = fCita.fecha.value, servicio = cambiando?.servicio ?? fCita.servicio.value;
+    if (!fecha) { $("libres").replaceChildren(); $("libres-titulo").textContent = "Elige la fecha para ver las horas libres."; return; }
+    try {
+      const r = await api(`/horarios?${new URLSearchParams({ fecha, servicio, cita: cambiando?.id ?? "" })}`);
+      if (n !== pedido) return; // ya se eligió otra fecha
+      const libres = r.horarios || [];
+      $("libres-titulo").textContent = libres.length ? `Horas libres el ${r.dia}:` : r.motivo || r.error;
+      const html = libres.map((h) => `<button type="button" data-hora="${h}">${hora12(h)}</button>`).join("");
+      if ($("libres").dataset.html !== html) { $("libres").innerHTML = html; $("libres").dataset.html = html; }
+      marcarHora();
+    } catch {}
+  }
+  function abrirCita(cita = null) {
+    cambiando = cita; fCita.reset(); sinConfirmar();
+    fCita.servicio.innerHTML = datos.servicios.map((s) => `<option value="${esc(s.nombre)}">${esc(s.nombre)} · ${s.duracion} min</option>`).join("");
+    $("cita-titulo").textContent = cita ? "Cambiar cita" : "Nueva cita";
+    $("cita-cual").hidden = !cita; $("cita-datos").hidden = !!cita;
+    if (cita) $("cita-cual").textContent = `${cita.nombre} · ${cita.servicio} · ${cita.cuando} (hora actual). Avísale al paciente: el cambio no se le manda solo.`;
+    fCita.fecha.min = datos.hoy; fCita.fecha.value = cita && cita.fecha >= datos.hoy ? cita.fecha : datos.hoy; fCita.hora.value = cita?.hora ?? "";
+    $("libres").replaceChildren(); delete $("libres").dataset.html; verLibres(); dCita.showModal();
+  }
+  fCita.addEventListener("input", (e) => { sinConfirmar(); marcarHora(); if (["fecha", "servicio"].includes(e.target.name)) verLibres(); });
+  $("libres").addEventListener("click", (e) => { const h = e.target.dataset.hora; if (h) { fCita.hora.value = h; sinConfirmar(); marcarHora(); } });
+  async function enviar(f, tarea) {
+    const b = f.querySelector("[data-guardar]");
+    b.disabled = true;
+    try { await tarea(); } catch { avisar(f, "No hubo respuesta. Revisa en la agenda si se guardó antes de intentar otra vez."); }
+    b.disabled = false;
+  }
+  fCita.addEventListener("submit", (e) => {
+    e.preventDefault();
+    enviar(fCita, async () => {
+      const cuando = { fecha: fCita.fecha.value, hora: fCita.hora.value, confirmado: porConfirmar };
+      const r = cambiando ? await api(`/cita/${cambiando.id}/cambiar`, cuando)
+        : await api("/cita", { ...cuando, nombre: fCita.nombre.value, telefono: fCita.telefono.value, servicio: fCita.servicio.value });
+      if (r.ok) { dCita.close(); return cargar(); }
+      sinConfirmar();
+      if (r.aviso) { porConfirmar = true; fCita.querySelector("[data-guardar]").textContent = "Guardar de todos modos"; avisar(fCita, `${r.aviso} ¿La guardas de todos modos?`, "duda"); }
+      else { avisar(fCita, r.error || "No se pudo guardar."); verLibres(); }
+    });
+  });
+  function pintarCierre() {
+    const dia = fCierre.todo.checked;
+    $("cierre-horas").hidden = dia; $("cierre-hasta").hidden = !dia; $("cierre-desde").textContent = dia ? "Desde el día" : "Día";
+    fCierre.hasta.min = fCierre.desde.value; if (fCierre.hasta.value < fCierre.desde.value) fCierre.hasta.value = fCierre.desde.value;
+  }
+  $("nueva").addEventListener("click", () => abrirCita());
+  $("bloquear").addEventListener("click", () => {
+    fCierre.reset(); avisar(fCierre); $("cierre-asistente").textContent = datos.clinica.asistente;
+    fCierre.desde.min = fCierre.desde.value = fCierre.hasta.value = datos.hoy; fCierre.querySelector("[data-guardar]").hidden = false; pintarCierre(); dCierre.showModal();
+  });
+  fCierre.addEventListener("change", () => { avisar(fCierre); pintarCierre(); });
+  fCierre.addEventListener("submit", (e) => {
+    e.preventDefault();
+    enviar(fCierre, async () => {
+      const dia = fCierre.todo.checked, desde = fCierre.desde.value;
+      const r = await api("/cierre", { motivo: fCierre.motivo.value, desde: { fecha: desde, hora: dia ? "00:00" : fCierre.de.value }, hasta: dia ? { fecha: fCierre.hasta.value, hora: "24:00" } : { fecha: desde, hora: fCierre.a.value } });
+      if (!r.ok) return avisar(fCierre, r.error || "No se pudo bloquear.");
+      cargar();
+      if (!r.citasDentro) return dCierre.close();
+      fCierre.querySelector("[data-guardar]").hidden = true;
+      avisar(fCierre, `Quedó bloqueado. Ya había ${r.citasDentro === 1 ? "1 cita" : `${r.citasDentro} citas`} en ese horario: en la agenda se marca “en horario bloqueado”. Habla con el paciente para cambiarla o cancelarla.`, "duda");
+    });
+  });
+  document.querySelectorAll("[data-cerrar]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
+
   const todo = () => cargar().then(() => Promise.all([cargarReporte(), cargarSospechosas()]));
   function ver(v) {
     vista = v;
@@ -184,6 +295,8 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.ver) return ver(b.dataset.ver);
+    if (b.dataset.cam) return abrirCita(datos.citas.find((c) => c.id === b.dataset.cam));
+    if (b.dataset.quitar) { b.disabled = true; await api(`/cierre/${b.dataset.quitar}/quitar`, {}); return cargar(); }
     if (b.dataset.rec) { b.disabled = true; const r = await api(`/recordatorio/${b.dataset.rec}`, {}); b.textContent = r.ok ? "Enviado ✓" : "Error"; if (!r.ok) b.title = r.error; setTimeout(cargar, 1200); }
     if (b.dataset.bloq) { b.disabled = true; await api(`/bloqueo/${b.dataset.bloq}`, { bloqueado: !!b.dataset.v }); cargarSospechosas(); }
     if (b.dataset.desc) { b.disabled = true; await api(`/sospechosas/${b.dataset.desc}/descartar`, {}); cargarSospechosas(); }

@@ -81,7 +81,8 @@ function citasDeLlamada(l, citas) {
   });
 }
 
-export function calcular(mes, llamadas, citas) {
+export function calcular(mes, llamadas, todas) {
+  const citas = todas.filter((c) => c.canal !== "recepcion"); // el reporte es de lo que hizo la asistente
   const locales = llamadas.map((l) => ({ ...l, ...agenda.enLocal(new Date(l.inicio)) }));
   const vigentes = citas.filter((c) => c.estado === "confirmada");
   const porHora = Array(24).fill(0);

@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-const vacio = () => ({ citas: [], conversaciones: {}, eventos: [], solicitudes: [], llamadas: [], bloqueados: [] });
+const vacio = () => ({ citas: [], cierres: [], conversaciones: {}, eventos: [], solicitudes: [], llamadas: [], bloqueados: [] });
 
 export async function crearArchivo(dir) {
   const archivo = path.join(dir, "db.json");
@@ -22,6 +22,7 @@ export async function crearArchivo(dir) {
   const fin = (c) => inicio(c) + c.duracion * 60000;
   const activas = () => db.citas.filter((c) => c.estado === "confirmada");
   const choca = (cita) => activas().some((c) => c.id !== cita.id && inicio(cita) < fin(c) && fin(cita) > inicio(c));
+  const cerrado = (cita) => db.cierres.some((x) => inicio(cita) < Date.parse(x.fin) && fin(cita) > Date.parse(x.inicio));
   const conv = (telefono) => (db.conversaciones[telefono] ??= { telefono, nombre: null, mensajes: [], ultimoMensajePaciente: null });
 
   return {
@@ -39,15 +40,16 @@ export async function crearArchivo(dir) {
     async citasDesde(iso) { return copia(db.citas.filter((c) => c.inicioUTC >= iso).sort((a, b) => inicio(a) - inicio(b))); },
     async buscarCita(id) { return copia(buscar(id)); },
     async existeFolio(id) { return Boolean(buscar(id)); },
-    async agregarCita(cita) {
-      if (choca(cita)) return null;
+    // Regresa null si choca con otra cita o con un horario bloqueado (salvo que recepción decida ponerla ahí).
+    async agregarCita(cita, { sobreCierre = false } = {}) {
+      if (choca(cita) || (!sobreCierre && cerrado(cita))) return null;
       db.citas.push(structuredClone(cita));
       guardar();
       return copia(cita);
     },
-    async moverCita(id, { fecha, hora, inicioUTC }) {
-      const c = buscar(id);
-      if (!c || c.estado !== "confirmada" || choca({ ...c, inicioUTC })) return null;
+    async moverCita(id, { fecha, hora, inicioUTC }, { sobreCierre = false } = {}) {
+      const c = buscar(id), nueva = { ...c, inicioUTC };
+      if (!c || c.estado !== "confirmada" || choca(nueva) || (!sobreCierre && cerrado(nueva))) return null;
       Object.assign(c, { fecha, hora, inicioUTC, recordatorios: {} });
       guardar();
       return copia(c);
@@ -58,6 +60,22 @@ export async function crearArchivo(dir) {
       Object.assign(c, { estado: "cancelada", canceladaEn: new Date().toISOString() });
       guardar();
       return copia(c);
+    },
+
+    // ---------- Horarios bloqueados ----------
+    async cierresEntre(desde, hasta) {
+      return copia(db.cierres.filter((x) => x.inicio < hasta && x.fin > desde).sort((a, b) => a.inicio.localeCompare(b.inicio)));
+    },
+    async agregarCierre({ inicio, fin, motivo }) {
+      const fila = { id: String(crypto.randomInt(1e8, 1e9)), inicio, fin, motivo };
+      db.cierres.push(fila);
+      guardar();
+      return copia(fila);
+    },
+    async quitarCierre(id) {
+      const x = db.cierres.find((y) => y.id === id);
+      if (x) { db.cierres = db.cierres.filter((y) => y !== x); guardar(); }
+      return copia(x);
     },
 
     // ---------- Recordatorios ----------

@@ -28,7 +28,7 @@ for (const [nombre, env] of [["archivo", {}], ["PostgreSQL", { DATABASE_URL: BAS
     before(async () => {
       if (env.DATABASE_URL) {
         const c = new pg.Client(BASE);
-        await c.connect(); await c.query("DROP TABLE IF EXISTS bloqueados, llamadas, citas, mensajes, conversaciones, eventos"); await c.end();
+        await c.connect(); await c.query("DROP TABLE IF EXISTS cierres, bloqueados, llamadas, citas, mensajes, conversaciones, eventos"); await c.end();
       }
       ia = http.createServer((req, res) => {
         let b = ""; req.on("data", (d) => { b += d; }).on("end", () => {
