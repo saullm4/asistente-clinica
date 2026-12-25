@@ -24,6 +24,7 @@ function partes(date) {
   return { fecha: `${p.year}-${p.month}-${p.day}`, hora: `${p.hour}:${p.minute}` };
 }
 export const ahoraLocal = () => partes(new Date());
+export const enLocal = partes;
 
 // Convierte fecha+hora local de la clínica a un Date real (UTC).
 export function aUTC(fecha, hora) {
@@ -57,6 +58,13 @@ export function horaBonita(hora) {
   const sufijo = h < 12 ? "a. m." : "p. m.";
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${String(m).padStart(2, "0")} ${sufijo}`;
+}
+
+// ¿Había alguien en la clínica a esa hora? Sirve para contar las llamadas que nadie más habría contestado.
+export function abierta(fecha, hora) {
+  const rango = (clinica.dias_cerrados || []).includes(fecha) ? null : clinica.horario[DIAS[diaSemana(fecha)]];
+  const enComida = clinica.comida && hora >= clinica.comida[0] && hora < clinica.comida[1];
+  return Boolean(rango) && hora >= rango[0] && hora < rango[1] && !enComida;
 }
 
 // Calendario de los próximos días para que la IA no se equivoque con fechas.

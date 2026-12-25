@@ -16,6 +16,7 @@ export const {
   apartarRecordatorio, marcarRecordatorio,
   conversacion, historial, agregarMensaje, conversaciones, pausar,
   registrarEvento, eventos, borrarTodo,
+  guardarLlamada, clasificarLlamada, llamadasEntre, citasCreadasEntre,
   guardarSolicitud, solicitudes, solicitudesDe, marcarSolicitud,
 } = almacen;
 

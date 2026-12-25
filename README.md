@@ -40,6 +40,8 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 | `src/llamadas.js` | Lo que la asistente de voz puede hacer con la agenda durante una llamada |
 | `src/hotel.js` | Abre la llamada de prueba del hotel con Cartesia |
 | `src/corte.js` | Corta a los 3 minutos las llamadas por teléfono |
+| `src/registro.js` | Guarda cada llamada al colgar y calcula el reporte del mes |
+| `src/ejemplo.js` | Datos ficticios del panel de muestra (`/panel.html?ejemplo`) |
 | `src/hotel-solicitudes.js` | Solicitudes y recados del hotel, y su panel |
 | `src/db.js` | Elige dónde se guarda todo: PostgreSQL (`almacen-postgres.js`) o archivo de pruebas (`almacen-archivo.js`) |
 | `agente/agente.js` | Arma las instrucciones y herramientas del agente de voz con los datos de `clinica.json` |
@@ -101,6 +103,16 @@ La Sofía del Nuevo Hotel Alameda es un agente de Cartesia aparte (`HOTEL_AGENTE
   2. En https://play.cartesia.ai/webhooks crea un webhook con la URL `https://TU-BOT.onrender.com/api/corte` y pon su secreto en Render como `CARTESIA_WEBHOOK_SECRETO`.
   3. Al final, ponlo en el agente como `initiation_webhook_id`. Si el bot no contesta en 5 segundos la llamada no entra, así que el bot debe estar despierto.
 - **Llamadas salientes:** se pone `max_call_duration_minutes` al hacerlas; el aviso previo no trae el identificador de Twilio.
+
+### Minutos y reporte del mes
+
+Al colgar, Cartesia avisa a `POST /api/corte` (`call_ended`) y el bot guarda en la tabla `llamadas` el número, la hora, la duración, el motivo, un resumen corto y lo que la asistente no supo contestar. Claude Haiku clasifica la conversación, que no se guarda. El panel muestra los minutos usados y la pestaña **Reporte del mes**, que se puede guardar en PDF.
+
+1. Es el mismo webhook del límite de duración: basta crear uno, con su secreto en `CARTESIA_WEBHOOK_SECRETO`.
+2. Ponlo en el agente como `event_webhook_id`. Para solo registrar llamadas no hace falta Twilio ni `initiation_webhook_id`.
+3. En `clinica.json`, `agente_cartesia` es el agente cuyas llamadas se guardan (las de otros se ignoran) y `minutos_incluidos`, los minutos del plan.
+
+Cuenta solo llamadas por teléfono: suma los segundos del mes y redondea al minuto siguiente. Las llamadas anteriores a conectar el webhook no aparecen. Para enseñar el panel sin datos de clientes: `/panel.html?ejemplo`.
 
 ## Pruebas
 

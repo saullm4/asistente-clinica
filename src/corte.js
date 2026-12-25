@@ -1,8 +1,10 @@
 // Corta las llamadas por teléfono a los 3 minutos. Cartesia no limita las llamadas entrantes, pero avisa antes de contestar
 // (webhook previo, call_initiation) con el identificador de Twilio, y a Twilio sí se le puede pedir un límite.
+// El mismo webhook recibe el aviso de que la llamada terminó (call_ended), que se guarda para el reporte (registro.js).
 // Sirve para cualquier asistente de Cartesia con número de Twilio; solo hay que ponerle este webhook.
 import crypto from "node:crypto";
 import express from "express";
+import { registrarLlamada } from "./registro.js";
 
 const SECRETO = (process.env.CARTESIA_WEBHOOK_SECRETO || "").trim();
 const CUENTA = (process.env.TWILIO_ACCOUNT_SID || "").trim();
@@ -53,8 +55,17 @@ async function limitar(llamada) {
 
 export function crearCorte() {
   const rutas = express.Router();
-  rutas.post("/", (req, res) => {
+  rutas.post("/", async (req, res) => {
     if (!firmaValida(req)) return res.sendStatus(401);
+    if (req.body?.type === "call_ended") {
+      let pendiente;
+      try { pendiente = await registrarLlamada(req.body.data); } catch (e) {
+        console.error("[registro]", e.message);
+        return res.sendStatus(500); // Cartesia lo vuelve a mandar
+      }
+      res.json({ ok: true });
+      return pendiente?.().catch((e) => console.error(`[registro] sin clasificar: ${e.message}`));
+    }
     // Cartesia espera la respuesta para contestar: primero se responde y luego se habla con Twilio. Un fallo aquí nunca tumba la llamada.
     res.json({ dynamic_variables: {} });
     const { type, data } = req.body || {}, llamada = data?.telephony_params?.call_sid;

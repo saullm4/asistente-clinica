@@ -40,5 +40,7 @@
     { "p": "¿Qué pasa si llego tarde?", "r": "Te esperamos hasta 15 minutos. Después hay que reagendar." }
   ],
   "politica_cancelacion": "Pedimos cancelar o reagendar con al menos 12 horas de anticipación.",
+  "agente_cartesia": "agent_C5eZdqAbDZRK2Ux6LieQQX",
+  "minutos_incluidos": 500,
   "llamadas_clave_sha256": "2ad2570a6d7413a500761e6ad05affc4435986fd06e1983fd4ae2e54b010bdde"
 }
