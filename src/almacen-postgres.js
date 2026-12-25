@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS citas (
   recordatorios jsonb NOT NULL DEFAULT '{}',
   CONSTRAINT citas_sin_encimar EXCLUDE USING gist (tstzrange(inicio, fin) WITH &&) WHERE (estado = 'confirmada')
 );
+ALTER TABLE citas ADD COLUMN IF NOT EXISTS llamada_desde text;
 CREATE INDEX IF NOT EXISTS citas_telefono ON citas (telefono) WHERE estado = 'confirmada';
 CREATE INDEX IF NOT EXISTS citas_inicio ON citas (inicio);
 CREATE TABLE IF NOT EXISTS conversaciones (
@@ -58,11 +59,11 @@ CREATE INDEX IF NOT EXISTS hotel_solicitudes_telefono ON hotel_solicitudes (tele
 CREATE INDEX IF NOT EXISTS hotel_solicitudes_llamada ON hotel_solicitudes (llamada_id);`;
 
 const CITA = `id, telefono, nombre, servicio, precio, duracion, to_char(fecha, 'YYYY-MM-DD') AS fecha,
-  to_char(hora, 'HH24:MI') AS hora, inicio, notas, estado, canal, llamada_id, creada, cancelada_en, recordatorios`;
+  to_char(hora, 'HH24:MI') AS hora, inicio, notas, estado, canal, llamada_id, llamada_desde, creada, cancelada_en, recordatorios`;
 const aCita = (f) => f && {
   id: f.id, telefono: f.telefono, nombre: f.nombre, servicio: f.servicio, precio: f.precio, duracion: f.duracion,
   fecha: f.fecha, hora: f.hora, inicioUTC: f.inicio.toISOString(), notas: f.notas, estado: f.estado, canal: f.canal,
-  llamadaId: f.llamada_id, creada: f.creada.toISOString(), canceladaEn: f.cancelada_en?.toISOString() ?? null, recordatorios: f.recordatorios,
+  llamadaId: f.llamada_id, llamadaDesde: f.llamada_desde, creada: f.creada.toISOString(), canceladaEn: f.cancelada_en?.toISOString() ?? null, recordatorios: f.recordatorios,
 };
 const aMensaje = (m) => ({ role: m.role, content: m.content, ts: m.ts.toISOString() });
 const aSolicitud = (f) => f && {
@@ -115,13 +116,16 @@ export async function crearPostgres(url) {
     async citasDeTelefonos(telefonos) {
       return (await filas(`SELECT ${CITA} FROM citas WHERE telefono = ANY($1) AND estado = 'confirmada' ORDER BY inicio`, [telefonos])).map(aCita);
     },
+    async citasLlamandoDesde(telefonos) {
+      return (await filas(`SELECT ${CITA} FROM citas WHERE llamada_desde = ANY($1) AND estado = 'confirmada' ORDER BY inicio`, [telefonos])).map(aCita);
+    },
     async citasDesde(iso) { return (await filas(`SELECT ${CITA} FROM citas WHERE inicio >= $1 ORDER BY inicio`, [iso])).map(aCita); },
     async buscarCita(id) { return aCita((await filas(`SELECT ${CITA} FROM citas WHERE id = $1`, [id]))[0]) ?? null; },
     async existeFolio(id) { return (await filas("SELECT 1 FROM citas WHERE id = $1", [id])).length > 0; },
     agregarCita: (c) => siNoSeEncima(
-      `INSERT INTO citas (id, telefono, nombre, servicio, precio, duracion, fecha, hora, inicio, fin, notas, canal, llamada_id)
-       VALUES ($1, $2, $3, $4, $5, $6::int, $7, $8, $9::timestamptz, $9::timestamptz + make_interval(mins => $6::int), $10, $11, $12) RETURNING ${CITA}`,
-      [c.id, c.telefono, c.nombre, c.servicio, c.precio, c.duracion, c.fecha, c.hora, c.inicioUTC, c.notas, c.canal, c.llamadaId]),
+      `INSERT INTO citas (id, telefono, nombre, servicio, precio, duracion, fecha, hora, inicio, fin, notas, canal, llamada_id, llamada_desde)
+       VALUES ($1, $2, $3, $4, $5, $6::int, $7, $8, $9::timestamptz, $9::timestamptz + make_interval(mins => $6::int), $10, $11, $12, $13) RETURNING ${CITA}`,
+      [c.id, c.telefono, c.nombre, c.servicio, c.precio, c.duracion, c.fecha, c.hora, c.inicioUTC, c.notas, c.canal, c.llamadaId, c.llamadaDesde]),
     moverCita: (id, { fecha, hora, inicioUTC }) => siNoSeEncima(
       `UPDATE citas SET fecha = $2, hora = $3, inicio = $4::timestamptz, fin = $4::timestamptz + make_interval(mins => duracion), recordatorios = '{}'
        WHERE id = $1 AND estado = 'confirmada' RETURNING ${CITA}`, [id, fecha, hora, inicioUTC]),
