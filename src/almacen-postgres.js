@@ -46,6 +46,17 @@ CREATE TABLE IF NOT EXISTS eventos (
   detalle text NOT NULL,
   ts timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS llamadas (
+  id text PRIMARY KEY,
+  desde text,
+  inicio timestamptz NOT NULL,
+  segundos integer NOT NULL CHECK (segundos >= 0),
+  motivo text,
+  resumen text NOT NULL DEFAULT '',
+  no_supo jsonb NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS llamadas_inicio ON llamadas (inicio);
+CREATE INDEX IF NOT EXISTS citas_creada ON citas (creada);
 CREATE TABLE IF NOT EXISTS hotel_solicitudes (
   id bigint GENERATED ALWAYS AS IDENTITY (START WITH 1001) PRIMARY KEY,
   telefono text NOT NULL,
@@ -65,6 +76,7 @@ const aCita = (f) => f && {
   fecha: f.fecha, hora: f.hora, inicioUTC: f.inicio.toISOString(), notas: f.notas, estado: f.estado, canal: f.canal,
   llamadaId: f.llamada_id, llamadaDesde: f.llamada_desde, creada: f.creada.toISOString(), canceladaEn: f.cancelada_en?.toISOString() ?? null, recordatorios: f.recordatorios,
 };
+const aLlamada = (f) => ({ id: f.id, desde: f.desde, inicio: f.inicio.toISOString(), segundos: f.segundos, motivo: f.motivo, resumen: f.resumen, noSupo: f.no_supo });
 const aMensaje = (m) => ({ role: m.role, content: m.content, ts: m.ts.toISOString() });
 const aSolicitud = (f) => f && {
   ...f.datos, id: f.id, telefono: f.telefono, llamadaId: f.llamada_id, atendida: f.atendida,
@@ -175,6 +187,17 @@ export async function crearPostgres(url) {
       return (await filas("SELECT tipo, detalle, ts FROM eventos ORDER BY id DESC LIMIT $1", [limite])).map((e) => ({ ...e, ts: e.ts.toISOString() }));
     },
 
+    // ---------- Llamadas ----------
+    async guardarLlamada({ id, desde, inicio, segundos }) {
+      await pool.query("INSERT INTO llamadas (id, desde, inicio, segundos) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING", [id, desde, inicio, segundos]);
+      return aLlamada((await filas("SELECT * FROM llamadas WHERE id = $1", [id]))[0]);
+    },
+    async clasificarLlamada(id, { motivo, resumen, noSupo }) {
+      await pool.query("UPDATE llamadas SET motivo = $2, resumen = $3, no_supo = $4 WHERE id = $1", [id, motivo, resumen, JSON.stringify(noSupo)]);
+    },
+    async llamadasEntre(desde, hasta) { return (await filas("SELECT * FROM llamadas WHERE inicio >= $1 AND inicio < $2", [desde, hasta])).map(aLlamada); },
+    async citasCreadasEntre(desde, hasta) { return (await filas(`SELECT ${CITA} FROM citas WHERE creada >= $1 AND creada < $2`, [desde, hasta])).map(aCita); },
+
     // ---------- Solicitudes del hotel ----------
     async guardarSolicitud({ id, telefono, llamadaId, atendida, creada, actualizada, ...datos }) {
       const [f] = id == null
@@ -192,6 +215,6 @@ export async function crearPostgres(url) {
     },
 
     // Limpia la demo de la clínica; las solicitudes del hotel se quedan.
-    async borrarTodo() { await pool.query("TRUNCATE citas, mensajes, conversaciones, eventos"); },
+    async borrarTodo() { await pool.query("TRUNCATE citas, mensajes, conversaciones, eventos, llamadas"); },
   };
 }

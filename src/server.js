@@ -11,6 +11,8 @@ import { crearDemo } from "./demo.js";
 import { crearLlamadas } from "./llamadas.js";
 import { crearHotel } from "./hotel.js";
 import { crearCorte } from "./corte.js";
+import { mesValido, reporte } from "./registro.js";
+import { estadoEjemplo, reporteEjemplo } from "./ejemplo.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -19,7 +21,9 @@ const CLAVE_PANEL = process.env.PANEL_CLAVE || (db.permanente ? null : "demo123"
 // El simulador es público: con citas de verdad se apaga para que nadie llene la agenda desde ahí.
 const SIMULADOR = process.env.SIMULADOR ? process.env.SIMULADOR === "si" : !db.permanente;
 
-app.use(express.json({ limit: "1mb", verify: (req, _res, buf) => { req.rawBody = buf; } }));
+const conCuerpo = (req, _res, buf) => { req.rawBody = buf; };
+app.use("/api/corte", express.json({ limit: "5mb", verify: conCuerpo })); // el aviso de fin de llamada trae toda la conversación
+app.use(express.json({ limit: "1mb", verify: conCuerpo }));
 app.use(express.static(path.resolve("public")));
 
 app.get("/", (_req, res) => res.redirect("/panel.html"));
@@ -139,6 +143,9 @@ panel.get("/estado", async (_req, res) => {
   });
 });
 
+const conMes = (tarea) => async (req, res) => (mesValido(req.params.mes) ? res.json(await tarea(req.params.mes)) : res.status(400).json({ error: "Mes inválido" }));
+panel.get("/reporte/:mes", conMes(reporte));
+
 panel.post("/recordatorio/:id", async (req, res) => {
   const cita = await db.buscarCita(req.params.id);
   if (!cita) return res.status(404).json({ error: "No existe" });
@@ -176,6 +183,10 @@ panel.post("/borrar-todo", async (_req, res) => {
 });
 
 app.use("/api/panel", panel);
+
+// Panel con datos ficticios para enseñarlo: /panel.html?ejemplo
+app.get("/api/ejemplo/estado", (_req, res) => res.json(estadoEjemplo()));
+app.get("/api/ejemplo/reporte/:mes", conMes(reporteEjemplo));
 
 app.listen(PORT, () => {
   console.log(`\n✅ Asistente de ${agenda.clinica.nombre} escuchando en http://localhost:${PORT}`);

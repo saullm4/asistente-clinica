@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-const vacio = () => ({ citas: [], conversaciones: {}, eventos: [], solicitudes: [] });
+const vacio = () => ({ citas: [], conversaciones: {}, eventos: [], solicitudes: [], llamadas: [] });
 
 export async function crearArchivo(dir) {
   const archivo = path.join(dir, "db.json");
@@ -101,6 +101,24 @@ export async function crearArchivo(dir) {
       guardar();
     },
     async eventos(limite) { return copia(db.eventos.slice(0, limite)); },
+
+    // ---------- Llamadas ----------
+    async guardarLlamada(l) {
+      const previa = db.llamadas.find((x) => x.id === l.id);
+      if (previa) return copia(previa);
+      const fila = { ...structuredClone(l), motivo: null, resumen: "", noSupo: [] };
+      db.llamadas.push(fila);
+      guardar();
+      return copia(fila);
+    },
+    async clasificarLlamada(id, { motivo, resumen, noSupo }) {
+      const l = db.llamadas.find((x) => x.id === id);
+      if (!l) return;
+      Object.assign(l, { motivo, resumen, noSupo });
+      guardar();
+    },
+    async llamadasEntre(desde, hasta) { return copia(db.llamadas.filter((l) => l.inicio >= desde && l.inicio < hasta)); },
+    async citasCreadasEntre(desde, hasta) { return copia(db.citas.filter((c) => c.creada >= desde && c.creada < hasta)); },
 
     // ---------- Solicitudes del hotel ----------
     async guardarSolicitud(s) {

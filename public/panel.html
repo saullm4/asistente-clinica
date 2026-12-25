@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#fff;--ink:#101418;--mute:#5b6470;--line:#e3e6ea;--acc:#ffd84a;--ok:#00a884}
+:root{--bg:#fff;--ink:#101418;--mute:#5b6470;--line:#e3e6ea;--acc:#ffd84a;--ok:#00a884;--dato:#257de0}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif}
 header{background:var(--ink);color:#fff;padding:18px clamp(16px,4vw,40px);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
@@ -39,6 +39,35 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #login{max-width:360px;margin:15vh auto;padding:24px;display:grid;gap:12px}
 #login input{font:inherit;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:8px}
 .vacio{color:var(--mute)}
+.kpi small{display:block;color:var(--mute);font-size:14px}.kpi.hi small{color:var(--ink)}
+.pestanas{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.pestanas button{border:0;border-bottom:3px solid transparent;border-radius:0;font-size:16px;font-weight:700;color:var(--mute);padding:10px 14px}
+.pestanas button[aria-selected=true]{color:var(--ink);border-color:var(--acc)}
+.barra{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.barra select{font:inherit;font-size:16px;padding:8px 12px;min-height:40px;border:1px solid var(--line);border-radius:8px;background:#fff}
+#reporte{display:grid;gap:28px}#reporte p{margin:0}.frase{font-size:20px;max-width:60ch}.titulo-impreso{display:none}
+.medidor{height:8px;border-radius:4px;background:var(--line);margin:8px 0 4px;overflow:hidden}.medidor i{display:block;height:100%;background:var(--dato);border-radius:4px}
+.graficas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}.ancha{grid-column:1/-1}
+@media(max-width:860px){.graficas{grid-template-columns:minmax(0,1fr)}}
+.barras{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.barras li{display:grid;grid-template-columns:minmax(0,180px) minmax(0,1fr) 40px;gap:10px;align-items:center;font-size:14px}
+@media(max-width:480px){.barras li{grid-template-columns:minmax(0,130px) minmax(0,1fr) 32px}}
+.barras u{display:block;height:16px;min-width:2px;background:var(--dato);border-radius:0 4px 4px 0}.barras b{font-variant-numeric:tabular-nums}
+.columnas{display:flex;align-items:flex-end;border-bottom:1px solid var(--line);margin-bottom:28px}
+.col{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:160px}
+.col u{width:calc(100% - 2px);max-width:24px;background:var(--dato);border-radius:4px 4px 0 0}.col:hover u{opacity:.75}
+.col span{font-size:14px;font-weight:700}.col small{position:absolute;top:100%;padding-top:4px;font-size:12px;color:var(--mute);white-space:nowrap}
+.col:hover::after{content:attr(data-dato);position:absolute;bottom:calc(100% - 4px);z-index:1;background:var(--ink);color:#fff;font-size:13px;padding:4px 8px;border-radius:6px;white-space:nowrap}
+.col:nth-child(-n+3):hover::after{left:0}.col:nth-last-child(-n+3):hover::after{right:0}
+.tabla{font-size:14px;color:var(--mute)}.tabla summary{cursor:pointer}.tabla th,.tabla td{text-align:left;padding:4px 24px 4px 0;font-variant-numeric:tabular-nums}
+.preguntas{margin:0;padding-left:20px}.preguntas small{color:var(--mute)}
+.llamada{display:grid;grid-template-columns:200px minmax(0,1fr) auto;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}
+.llamada small{display:block;color:var(--mute)}.dur{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+@media(max-width:600px){.llamada{grid-template-columns:minmax(0,1fr) auto}.llamada>:nth-child(2){grid-row:2;grid-column:1/-1}}
+.ejemplo{background:var(--acc);padding:8px 16px;text-align:center;font-weight:700}
+[hidden]{display:none!important}
+@page{margin:12mm}
+@media print{header,.pestanas,.barra,.no-imprimir,.tabla{display:none!important}main{padding:12px 0 0}#reporte,.graficas{gap:16px!important}.col{height:135px}.barras{gap:4px}.titulo-impreso{display:block}section{break-inside:avoid}.medidor i,.medidor,.barras u,.col u{-webkit-print-color-adjust:exact;print-color-adjust:exact}.kpis{grid-template-columns:repeat(4,1fr)}.graficas{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -49,28 +78,37 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   <button class="pri">Entrar</button>
 </form>
 <div id="app" hidden>
-<header><div><h1 id="titulo">Panel</h1><small id="sub"></small></div><div class="acc"><a href="/simulador.html" target="_blank"><button>Abrir simulador</button></a><button id="salir">Salir</button></div></header>
+<div class="ejemplo" id="ejemplo" hidden>Ejemplo con datos ficticios</div>
+<header><div><h1 id="titulo">Panel</h1><small id="sub"></small></div><div class="acc"><a href="/simulador.html" target="_blank" id="simulador"><button>Abrir simulador</button></a><button id="salir">Salir</button></div></header>
 <main>
+  <nav class="pestanas" role="tablist"><button role="tab" data-ver="agenda" aria-selected="true">Agenda</button><button role="tab" data-ver="reporte" aria-selected="false">Reporte del mes</button></nav>
+  <div id="ver-reporte" hidden>
+    <div class="barra" style="margin-bottom:20px"><select id="mes" aria-label="Mes del reporte"></select><button id="pdf">Imprimir o guardar en PDF</button></div>
+    <div id="reporte"></div>
+  </div>
   <section class="kpis" id="kpis"></section>
-  <div class="cols">
+  <div class="cols" id="ver-agenda">
     <section><h2>Agenda</h2><div id="citas"></div></section>
     <section><h2>Conversaciones</h2><div id="convs"></div><h2 style="margin-top:24px">Actividad</h2><div id="eventos"></div></section>
   </div>
 </main>
 </div>
-<script>
+<script type="module">
+import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from "./reporte.js";
 {
   const $ = (i) => document.getElementById(i);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const EJEMPLO = new URLSearchParams(location.search).has("ejemplo");
+  let vista = "agenda", datos = null, delMes = null;
   let clave = localStorage.getItem("panel-clave") || "";
   const abiertos = new Set();
   async function api(ruta, cuerpo) {
-    const r = await fetch("/api/panel" + ruta, { method: cuerpo ? "POST" : "GET", headers: { "x-clave": clave, "Content-Type": "application/json" }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+    const r = await fetch((EJEMPLO ? "/api/ejemplo" : "/api/panel") + ruta, { method: cuerpo ? "POST" : "GET", headers: { "x-clave": clave, "Content-Type": "application/json" }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
     if (r.status === 401) { mostrarLogin(); throw new Error("401"); }
     return r.json();
   }
   function mostrarLogin() { $("app").hidden = true; $("login").hidden = false; }
-  $("login").addEventListener("submit", (e) => { e.preventDefault(); clave = $("clave").value; localStorage.setItem("panel-clave", clave); cargar(); });
+  $("login").addEventListener("submit", (e) => { e.preventDefault(); clave = $("clave").value; localStorage.setItem("panel-clave", clave); todo(); });
   $("salir").addEventListener("click", () => { localStorage.removeItem("panel-clave"); clave = ""; mostrarLogin(); });
 
   function pintar(d) {
@@ -82,13 +120,14 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
     const deHoy = activas.filter((c) => c.fecha === d.hoy);
     const recs = d.citas.reduce((n, c) => n + Object.values(c.recordatorios || {}).filter((v) => /^\d{4}-/.test(v)).length, 0);
     const kp = [["Citas hoy", deHoy.length, 1], ["Próximas citas", futuras.length], ["Conversaciones", d.conversaciones.length], ["Recordatorios enviados", recs]];
-    $("kpis").innerHTML = kp.map(([l, v, hi]) => `<div class="kpi ${hi ? "hi" : ""}"><b>${v}</b>${l}</div>`).join("");
+    if (delMes) kp.push(["Minutos usados este mes", delMes.minutos.toLocaleString("es-MX"), 0, `${medidor(delMes)}<small>${avisoMinutos(delMes)}</small>`]);
+    $("kpis").innerHTML = kp.map(([l, v, hi, extra = ""]) => `<div class="kpi ${hi ? "hi" : ""}"><b>${v}</b>${l}${extra}</div>`).join("");
     const lista = d.citas.filter((c) => c.estado !== "confirmada" || new Date(c.inicioUTC) > Date.now() - 864e5);
     $("citas").innerHTML = lista.length ? lista.map((c) => `
       <div class="cita">
         <div class="h">${esc(c.cuando.split(" · ")[1])}<small>${esc(c.cuando.split(" · ")[0])}</small></div>
         <div><b>${esc(c.nombre)}</b> <span class="tag ${c.estado === "cancelada" ? "canc" : "ok"}">${esc(c.estado)}</span>${c.canal === "llamada" ? ` <span class="tag">por llamada</span>` : ""}<small>${esc(c.servicio)} · $${Number(c.precio).toLocaleString("es-MX")} · folio ${esc(c.id)}${c.notas ? " · " + esc(c.notas) : ""}</small><small>${esc(c.telefono.startsWith("sim-") ? "simulador" : "+" + c.telefono)}</small></div>
-        <div class="acc">${c.estado === "confirmada" ? `<button data-rec="${esc(c.id)}">Enviar recordatorio</button><button data-can="${esc(c.id)}">Cancelar</button>` : ""}</div>
+        <div class="acc">${c.estado === "confirmada" && !EJEMPLO ? `<button data-rec="${esc(c.id)}">Enviar recordatorio</button><button data-can="${esc(c.id)}">Cancelar</button>` : ""}</div>
       </div>`).join("") : `<p class="vacio">Aún no hay citas.</p>`;
     $("convs").innerHTML = d.conversaciones.length ? d.conversaciones.map((c) => `
       <details class="conv" data-tel="${esc(c.telefono)}" ${abiertos.has(c.telefono) ? "open" : ""}>
@@ -101,18 +140,41 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
   }
   async function cargar() {
     if (document.activeElement?.closest?.(".resp")) return; // no repintar mientras escribes
-    try { pintar(await api("/estado")); } catch {}
+    try { datos = await api("/estado"); pintar(datos); } catch {}
   }
+  // Las cifras del mes cambian poco: se piden cada minuto, no cada 5 segundos.
+  async function cargarReporte() {
+    if (!datos) return;
+    if (!$("mes").options.length) $("mes").innerHTML = mesesAnteriores(datos.hoy).map((m) => `<option value="${m}">${nombreMes(m)}</option>`).join("");
+    const actual = datos.hoy.slice(0, 7), mes = $("mes").value;
+    try {
+      delMes = await api(`/reporte/${actual}`);
+      const r = mes === actual ? delMes : vista === "reporte" ? await api(`/reporte/${mes}`) : null;
+      if (r && mes === $("mes").value && !document.querySelector("#reporte details[open]")) pintarReporte($("reporte"), r, datos.clinica);
+      pintar(datos);
+    } catch {}
+  }
+  const todo = () => cargar().then(cargarReporte);
+  function ver(v) {
+    vista = v;
+    document.querySelectorAll("[data-ver]").forEach((b) => b.setAttribute("aria-selected", b.dataset.ver === v));
+    $("ver-reporte").hidden = v !== "reporte"; $("ver-agenda").hidden = $("kpis").hidden = v !== "agenda";
+    if (v === "reporte") cargarReporte();
+  }
+  $("mes").addEventListener("change", () => { $("reporte").replaceChildren(); cargarReporte(); });
+  $("pdf").addEventListener("click", () => print());
   document.addEventListener("toggle", (e) => { const t = e.target.dataset?.tel; if (t) e.target.open ? abiertos.add(t) : abiertos.delete(t); }, true);
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.ver) return ver(b.dataset.ver);
     if (b.dataset.rec) { b.disabled = true; const r = await api(`/recordatorio/${b.dataset.rec}`, {}); b.textContent = r.ok ? "Enviado ✓" : "Error"; if (!r.ok) b.title = r.error; setTimeout(cargar, 1200); }
     if (b.dataset.can) { b.disabled = true; await api(`/cita/${b.dataset.can}/cancelar`, {}); cargar(); }
     if (b.dataset.pau) { await api(`/conversacion/${b.dataset.pau}/pausa`, { pausado: !!b.dataset.v }); cargar(); }
     if (b.dataset.env) { const inp = b.parentElement.querySelector("input"); if (!inp.value.trim()) return; b.disabled = true; await api(`/conversacion/${b.dataset.env}/responder`, { texto: inp.value }); inp.value = ""; inp.blur(); b.disabled = false; cargar(); }
   });
-  if (clave) cargar(); else mostrarLogin();
-  setInterval(cargar, 5000);
+  if (EJEMPLO) { $("ejemplo").hidden = false; $("salir").hidden = $("simulador").hidden = true; }
+  if (clave || EJEMPLO) todo(); else mostrarLogin();
+  if (!EJEMPLO) { setInterval(cargar, 5000); setInterval(cargarReporte, 60000); }
 }
 </script>
 </body>
