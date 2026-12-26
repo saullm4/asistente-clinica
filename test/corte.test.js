@@ -34,7 +34,7 @@ test("pone el límite en la llamada correcta y contesta lo que Cartesia espera",
   const r = await m.avisar(aviso(), firmar(aviso()));
   assert.deepEqual([r.status, r.json], [200, { dynamic_variables: {} }]);
   await espera(150);
-  assert.deepEqual(m.pedidos, [{ ruta: `/2010-04-01/Accounts/ACx/Calls/${SID}.json`, auth: `Basic ${Buffer.from("SKx:s").toString("base64")}`, cambio: "TimeLimit=600" }]);
+  assert.deepEqual(m.pedidos, [{ ruta: `/2010-04-01/Accounts/ACx/Calls/${SID}.json`, auth: `Basic ${Buffer.from("SKx:s").toString("base64")}`, cambio: "TimeLimit=360" }]);
   await m.fin();
 });
 

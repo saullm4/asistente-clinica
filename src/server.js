@@ -39,7 +39,7 @@ app.use("/api/llamadas", crearLlamadas());
 // ---------- Hotel: llamada de prueba, solicitudes y su panel (aparte de la clínica) ----------
 app.use("/api/hotel", crearHotel());
 
-// ---------- Tope de 10 minutos en llamadas por teléfono (aviso previo de Cartesia) ----------
+// ---------- Tope de 6 minutos en llamadas por teléfono (aviso previo de Cartesia) ----------
 app.use("/api/corte", crearCorte());
 
 // ---------- Procesamiento de mensajes (uno a la vez por paciente) ----------
