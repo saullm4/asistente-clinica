@@ -39,7 +39,7 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 | `src/whatsapp.js` | Envío de mensajes por WhatsApp Cloud API |
 | `src/llamadas.js` | Lo que la asistente de voz puede hacer con la agenda durante una llamada |
 | `src/hotel.js` | Abre la llamada de prueba del hotel con Cartesia |
-| `src/corte.js` | Corta a los 3 minutos las llamadas por teléfono |
+| `src/corte.js` | Corta a los 10 minutos las llamadas por teléfono |
 | `src/registro.js` | Guarda cada llamada al colgar y calcula el reporte del mes |
 | `src/ejemplo.js` | Datos ficticios del panel de muestra (`/panel.html?ejemplo`) |
 | `src/hotel-solicitudes.js` | Solicitudes y recados del hotel, y su panel |
@@ -104,8 +104,8 @@ La Sofía del Nuevo Hotel Alameda es un agente de Cartesia aparte (`HOTEL_AGENTE
 ### Límite de duración
 
 - **`/hotel.html`:** corta sola a los 5 minutos (`TOPE` en `public/hotel.js`). El botón Preview de Cartesia no tiene límite.
-- **Número de Twilio:** antes de contestar, Cartesia avisa a `POST /api/corte` y el bot le pide a Twilio que limite esa llamada a `LLAMADA_TOPE_SEGUNDOS` (180, 3 minutos). Si Twilio no lo acepta, el bot la cuelga al cumplirse el tiempo.
-  1. En Twilio, crea una API key **Standard**. Pon `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY` y `TWILIO_API_SECRET` en Render.
+- **Número de Twilio:** antes de contestar, Cartesia avisa a `POST /api/corte` y el bot le pide a Twilio que limite esa llamada a `LLAMADA_TOPE_SEGUNDOS` (600, 10 minutos). Si Twilio no lo acepta, el bot la cuelga al cumplirse el tiempo.
+  1. En Twilio, crea una API key **Standard**. Pon `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY` y `TWILIO_API_SECRET` en Render. Al encender, el registro debe decir `[corte] Twilio aceptó las claves`; si no, dice cuál está mal.
   2. En https://play.cartesia.ai/webhooks crea un webhook con la URL `https://TU-BOT.onrender.com/api/corte` y pon su secreto en Render como `CARTESIA_WEBHOOK_SECRETO`.
   3. Al final, ponlo en el agente como `initiation_webhook_id`. Si el bot no contesta en 5 segundos la llamada no entra, así que el bot debe estar despierto.
 - **Llamadas salientes:** se pone `max_call_duration_minutes` al hacerlas; el aviso previo no trae el identificador de Twilio.

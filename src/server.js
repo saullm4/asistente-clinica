@@ -10,7 +10,7 @@ import { responder, MODEL } from "./ia.js";
 import { crearDemo } from "./demo.js";
 import { crearLlamadas } from "./llamadas.js";
 import { crearHotel } from "./hotel.js";
-import { crearCorte } from "./corte.js";
+import { crearCorte, revisarTwilio } from "./corte.js";
 import { mesValido, reporte, sospechosas } from "./registro.js";
 import { normalizarTelefono } from "./telefonos.js";
 import { estadoEjemplo, reporteEjemplo, sospechosasEjemplo } from "./ejemplo.js";
@@ -39,7 +39,7 @@ app.use("/api/llamadas", crearLlamadas());
 // ---------- Hotel: llamada de prueba, solicitudes y su panel (aparte de la clínica) ----------
 app.use("/api/hotel", crearHotel());
 
-// ---------- Corte a los 3 minutos en llamadas por teléfono (aviso previo de Cartesia) ----------
+// ---------- Tope de 10 minutos en llamadas por teléfono (aviso previo de Cartesia) ----------
 app.use("/api/corte", crearCorte());
 
 // ---------- Procesamiento de mensajes (uno a la vez por paciente) ----------
@@ -242,4 +242,5 @@ app.listen(PORT, () => {
   if (!process.env.ANTHROPIC_API_KEY) console.warn("⚠️  Falta ANTHROPIC_API_KEY en .env");
   recordatorios.iniciar();
   despierto.iniciar();
+  revisarTwilio();
 });

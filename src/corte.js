@@ -1,4 +1,4 @@
-// Corta las llamadas por teléfono a los 3 minutos. Cartesia no limita las llamadas entrantes, pero avisa antes de contestar
+// Corta las llamadas por teléfono a los 10 minutos. Cartesia no limita las llamadas entrantes, pero avisa antes de contestar
 // (webhook previo, call_initiation) con el identificador de Twilio, y a Twilio sí se le puede pedir un límite.
 // El mismo webhook recibe el aviso de que la llamada terminó (call_ended), que se guarda para el reporte (registro.js).
 // Sirve para cualquier asistente de Cartesia con número de Twilio; solo hay que ponerle este webhook.
@@ -12,8 +12,9 @@ const SECRETO = (process.env.CARTESIA_WEBHOOK_SECRETO || "").trim();
 const CUENTA = (process.env.TWILIO_ACCOUNT_SID || "").trim();
 const LLAVE = (process.env.TWILIO_API_KEY || "").trim();
 const LLAVE_SECRETA = (process.env.TWILIO_API_SECRET || "").trim();
+const AUTORIZACION = `Basic ${Buffer.from(`${LLAVE}:${LLAVE_SECRETA}`).toString("base64")}`;
 const TWILIO = process.env.TWILIO_URL || "https://api.twilio.com";
-const TOPE = Number(process.env.LLAMADA_TOPE_SEGUNDOS) || 180;
+const TOPE = Number(process.env.LLAMADA_TOPE_SEGUNDOS) || 600;
 // Mientras la llamada apenas timbra, Twilio puede rechazar el cambio: se insiste un poco después.
 const INTENTOS = (process.env.CORTE_INTENTOS_MS || "0,3000,10000").split(",").map(Number);
 
@@ -32,11 +33,25 @@ function firmaValida(req) {
 async function pedirATwilio(llamada, cambio) {
   const r = await fetch(`${TWILIO}/2010-04-01/Accounts/${CUENTA}/Calls/${llamada}.json`, {
     method: "POST",
-    headers: { authorization: `Basic ${Buffer.from(`${LLAVE}:${LLAVE_SECRETA}`).toString("base64")}` },
+    headers: { authorization: AUTORIZACION },
     body: new URLSearchParams(cambio),
     signal: AbortSignal.timeout(8000),
   });
   if (!r.ok) throw new Error(`Twilio respondió ${r.status}: ${(await r.text()).slice(0, 200)}`);
+}
+
+// Al encender se prueban las claves de Twilio, para no enterarse en plena llamada de que están mal. En el registro nunca sale su valor.
+const tipoDe = (v) => (/^AC[0-9a-f]{32}$/.test(v) ? "un Account SID (AC)" : /^SK[0-9a-f]{32}$/.test(v) ? "el SID de una API key (SK)" : `otra cosa, de ${v.length} caracteres`);
+export async function revisarTwilio() {
+  const faltan = Object.entries({ TWILIO_ACCOUNT_SID: CUENTA, TWILIO_API_KEY: LLAVE, TWILIO_API_SECRET: LLAVE_SECRETA }).filter(([, v]) => !v).map(([k]) => k);
+  if (faltan.length) return console.log(`[corte] apagado: falta ${faltan.join(", ")}`);
+  if (!CUENTA.startsWith("AC") || !LLAVE.startsWith("SK") || /^(AC|SK)[0-9a-f]{32}$/.test(LLAVE_SECRETA) || CUENTA.length !== 34 || LLAVE.length !== 34)
+    console.error(`[corte] claves de Twilio cruzadas o incompletas: TWILIO_ACCOUNT_SID tiene ${tipoDe(CUENTA)}; TWILIO_API_KEY, ${tipoDe(LLAVE)}; TWILIO_API_SECRET, ${tipoDe(LLAVE_SECRETA)}`);
+  try {
+    const r = await fetch(`${TWILIO}/2010-04-01/Accounts/${CUENTA}/Calls.json?PageSize=1`, { headers: { authorization: AUTORIZACION }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(`${r.status} ${(await r.json().catch(() => ({}))).message || ""}`);
+    console.log("[corte] Twilio aceptó las claves");
+  } catch (e) { console.error(`[corte] Twilio no aceptó las claves: ${e.message}`); }
 }
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
