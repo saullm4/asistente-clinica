@@ -1,7 +1,6 @@
 // Puente entre Twilio y Cartesia para que la asistente no se escuche a sí misma, ni en altavoz.
 // Cartesia no quita el eco ni deja apagar las interrupciones, así que el audio pasa por aquí:
-// mientras la asistente habla (y un momento después) Cartesia recibe silencio en lugar de la línea.
-// A cambio, no se le puede interrumpir: lo que se diga encima de ella no se oye.
+// mientras la asistente habla, Cartesia recibe silencio en lugar de la línea, salvo que alguien la interrumpa de verdad (eco.js).
 // Si algo falla antes de contestar, la llamada se manda a la conexión directa de Cartesia, que queda guardada
 // en Twilio como respaldo del número (o en TELEFONO_RESPALDO_URL).
 import crypto from "node:crypto";
@@ -9,6 +8,7 @@ import express from "express";
 import { WebSocket, WebSocketServer } from "ws";
 import * as agenda from "./agenda.js";
 import * as db from "./db.js";
+import { FiltroEco } from "./eco.js";
 import { cuentaTwilio, limitar } from "./corte.js";
 import { anotarOrigen } from "./registro.js";
 import { normalizarTelefono } from "./telefonos.js";
@@ -18,11 +18,9 @@ const CARTESIA = process.env.CARTESIA_URL || "https://api.cartesia.ai";
 const VERSION = "2026-08-14";
 const AGENTE = process.env.LLAMADAS_AGENTE || agenda.clinica.agente_cartesia || "";
 let respaldo = (process.env.TELEFONO_RESPALDO_URL || "").trim();
-const COLA_MS = Number(process.env.ECO_COLA_MS || 350); // lo que tarda en apagarse el eco después de la última palabra
 const NUMERO = (process.env.TELEFONO_NUMERO || "").trim(); // con lada: +52...
 const PUENTE = (process.env.TELEFONO_PUENTE || "").trim().toLowerCase(); // "si" pasa el número por aquí, "no" lo regresa
 const RUTA_AUDIO = "/api/telefono/audio";
-const TONO = 8; // bytes por milisegundo en mu-law de 8000 Hz
 
 const boletos = new Map(); // un boleto por llamada: sin él nadie puede abrir una sesión, que cuesta
 
@@ -90,21 +88,6 @@ export function crearTelefono() {
     }
   });
 
-  // Temporal, para medir el eco: entrega solo las grabaciones de REVISION_LLAMADAS y solo con la clave. Sin las dos variables no existe.
-  rutas.get("/grabacion/:id", async (req, res) => {
-    const clave = process.env.REVISION_CLAVE || "", permitidas = (process.env.REVISION_LLAMADAS || "").split(",").filter(Boolean);
-    const huella = (t) => crypto.createHash("sha256").update(t).digest();
-    if (clave.length < 32 || !permitidas.length || !crypto.timingSafeEqual(huella(clave), huella(String(req.headers["x-clave"] || "")))) return res.sendStatus(404);
-    if (!permitidas.includes(req.params.id)) return res.sendStatus(404);
-    try {
-      const r = await fetch(`${CARTESIA}/agents/calls/${req.params.id}/audio`, { headers: { authorization: `Bearer ${CLAVE}`, "Cartesia-Version": VERSION }, signal: AbortSignal.timeout(60000) });
-      if (!r.ok) return res.status(502).json({ error: `Cartesia respondió ${r.status}` });
-      res.set("Cache-Control", "no-store").type("audio/wav").send(Buffer.from(await r.arrayBuffer()));
-    } catch (e) {
-      res.status(502).json({ error: e.message });
-    }
-  });
-
   // Twilio llega aquí cuando se cierra el audio. Si la asistente nunca contestó, todavía se puede atender por el respaldo.
   rutas.post("/fin", (req, res) => (boletos.get(String(req.query.boleto))?.contestada ? twiml(res, "<Hangup/>") : alRespaldo(res)));
   return rutas;
@@ -166,16 +149,10 @@ export async function acomodarNumero() {
 
 function atender(twilio) {
   let cartesia = null, stream = "", lista = false, boleto = null;
-  let pendientes = 0, sonandoHasta = 0, callarHasta = 0;
+  const filtro = new FiltroEco();
   const sinBoleto = setTimeout(() => twilio.close(), 10000);
 
   const aTwilio = (m) => { if (twilio.readyState === WebSocket.OPEN) twilio.send(JSON.stringify({ ...m, streamSid: stream })); };
-  // Twilio avisa (mark) cuando de verdad terminó de sonar cada trozo. Si un aviso se pierde, cuenta el reloj.
-  function hablando() {
-    const ahora = Date.now();
-    if (pendientes > 0 && ahora < sonandoHasta + 3000) return true;
-    return ahora < Math.max(callarHasta, pendientes > 0 ? 0 : sonandoHasta);
-  }
 
   function conectar() {
     cartesia = new WebSocket(boleto.url);
@@ -189,12 +166,10 @@ function atender(twilio) {
         anotarOrigen(e.call_id, boleto.desde);
         console.log(`[telefono] ${boleto.sid} contestada`);
       } else if (e.type === "audio_output" && e.audio) {
-        sonandoHasta = Math.max(Date.now(), sonandoHasta) + Buffer.byteLength(e.audio, "base64") / TONO;
-        pendientes++;
+        filtro.hablo(Buffer.from(e.audio, "base64"));
         aTwilio({ event: "media", media: { payload: e.audio } });
-        aTwilio({ event: "mark", mark: { name: "voz" } });
       } else if (e.type === "audio_output_clear") {
-        sonandoHasta = Date.now();
+        filtro.callar();
         aTwilio({ event: "clear" });
       } else if (e.type === "error") console.error(`[telefono] ${boleto.sid}: ${e.code || ""} ${e.message || ""}`);
     });
@@ -202,7 +177,7 @@ function atender(twilio) {
     // La asistente colgó: se deja sonar la despedida que ya iba en camino.
     cartesia.on("close", () => {
       const limite = Date.now() + 10000;
-      const cerrar = () => (hablando() && Date.now() < limite && twilio.readyState === WebSocket.OPEN ? setTimeout(cerrar, 100) : twilio.close());
+      const cerrar = () => (filtro.sonando && Date.now() < limite && twilio.readyState === WebSocket.OPEN ? setTimeout(cerrar, 100) : twilio.close());
       cerrar();
     });
   }
@@ -218,13 +193,11 @@ function atender(twilio) {
       boleto = b;
       stream = m.start.streamSid;
       conectar();
-    } else if (m.event === "media" && lista && cartesia.readyState === WebSocket.OPEN) {
-      const linea = m.media.payload;
-      const audio = hablando() ? Buffer.alloc(Buffer.byteLength(linea, "base64"), 0xff).toString("base64") : linea;
-      cartesia.send(JSON.stringify({ type: "audio_input", audio }));
-    } else if (m.event === "mark") {
-      pendientes = Math.max(0, pendientes - 1);
-      if (!pendientes) { sonandoHasta = Date.now(); callarHasta = Date.now() + COLA_MS; }
+    } else if (m.event === "media" && lista) {
+      const antes = filtro.abierto;
+      const oye = filtro.oye(Buffer.from(m.media.payload, "base64"));
+      if (filtro.abierto && !antes) console.log(`[telefono] ${boleto.sid} se abrió la línea mientras hablaba la asistente`);
+      if (oye.length && cartesia.readyState === WebSocket.OPEN) cartesia.send(JSON.stringify({ type: "audio_input", audio: Buffer.concat(oye).toString("base64") }));
     } else if (m.event === "stop") cartesia?.close(1000);
   });
   twilio.on("error", (e) => console.error("[telefono]", e.message));

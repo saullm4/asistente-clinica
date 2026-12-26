@@ -40,6 +40,7 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 | `src/llamadas.js` | Lo que la asistente de voz puede hacer con la agenda durante una llamada |
 | `src/hotel.js` | Abre la llamada de prueba del hotel con Cartesia |
 | `src/telefono.js` | Puente entre Twilio y Cartesia: quita el eco en altavoz |
+| `src/eco.js` | Distingue el eco de la asistente de la voz de quien la interrumpe |
 | `src/corte.js` | Corta a los 6 minutos las llamadas por teléfono |
 | `src/registro.js` | Guarda cada llamada al colgar y calcula el reporte del mes |
 | `src/acceso.js` | Revisa la clave del panel y frena a quien prueba muchas |
@@ -121,7 +122,7 @@ La Sofía del Nuevo Hotel Alameda es un agente de Cartesia aparte (`HOTEL_AGENTE
 
 ### Llamadas sin eco en altavoz
 
-En altavoz, la voz de la asistente regresa por la línea; Cartesia la toma como si hablara el paciente y ella se corta y repite. `src/telefono.js` pasa el audio por el bot y le manda silencio a Cartesia mientras la asistente habla y `ECO_COLA_MS` (350) después. A cambio, no se le puede interrumpir: lo que se diga encima de ella no se oye.
+En altavoz, la voz de la asistente regresa por la línea; Cartesia la toma como si hablara el paciente y ella se corta y repite. `src/telefono.js` pasa el audio por el bot y le manda silencio a Cartesia mientras la asistente habla. Si llega una voz fuerte, `src/eco.js` la reconoce como una interrupción y abre la línea; el eco llega más bajo y no pasa. Quien interrumpe hablando quedito no se oye.
 
 1. En Render pon `CARTESIA_API_KEY`, las tres claves de Twilio de arriba y `TELEFONO_NUMERO` (con lada, `+52...`). Al encender, el bot abre una sesión, cuelga al oír el saludo y el registro debe decir `[telefono] prueba correcta`.
 2. Pon `TELEFONO_PUENTE=si`. Si la prueba sale bien, el bot cambia la Voice URL del número en Twilio a `/api/telefono` y deja la de Cartesia como respaldo: por ahí contesta si algo falla antes de empezar o el bot no responde.
