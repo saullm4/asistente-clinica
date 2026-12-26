@@ -12,7 +12,7 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const trozo = (byte) => Buffer.alloc(160, byte).toString("base64"); // 20 ms
 const VOZ = 0x11, PACIENTE = 0x22, SILENCIO = 0xff;
 
-async function montar({ cartesiaFalla = false, llamada = {} } = {}) {
+async function montar({ cartesiaFalla = false, llamada = {}, numero, env } = {}) {
   const recibido = [], sesiones = [];
   let sofia;
   const cartesia = http.createServer((req, res) => {
@@ -27,20 +27,24 @@ async function montar({ cartesiaFalla = false, llamada = {} } = {}) {
     sofia = ws;
     ws.on("message", (m) => {
       const e = JSON.parse(m);
-      if (e.type === "session_create") ws.send(JSON.stringify({ type: "session_ready", call_id: "ac_1" }));
+      if (e.type === "session_create") {
+        ws.send(JSON.stringify({ type: "session_ready", call_id: "ac_1" }));
+        if (numero) ws.send(JSON.stringify({ type: "audio_output", audio: trozo(VOZ) }));
+      }
       if (e.type === "audio_input") recibido.push(Buffer.from(e.audio, "base64")[0]);
     });
   });
   const cambios = [];
   const twilio = http.createServer((req, res) => {
     if (req.method === "POST") { req.on("data", (d) => cambios.push(String(d))); return req.on("end", () => res.end("{}")); }
+    if (req.url.includes("IncomingPhoneNumbers")) return res.end(JSON.stringify({ incoming_phone_numbers: numero ? [{ sid: "PN1", voice_method: "POST", ...numero }] : [] }));
     res.end(JSON.stringify({ direction: "inbound", status: "ringing", from: "+525512345678", ...llamada }));
   });
   await Promise.all([cartesia, twilio].map((x) => new Promise((r) => x.listen(0, r))));
   const s = await encender({
     CARTESIA_API_KEY: "clave", CARTESIA_URL: `http://localhost:${cartesia.address().port}`, LLAMADAS_AGENTE: "agent_x", TELEFONO_RESPALDO_URL: RESPALDO,
     TWILIO_ACCOUNT_SID: "ACx", TWILIO_API_KEY: "SKx", TWILIO_API_SECRET: "s", TWILIO_URL: `http://localhost:${twilio.address().port}`, CORTE_INTENTOS_MS: "0",
-    RENDER_EXTERNAL_URL: "http://bot.ejemplo", MANTENER_DESPIERTO: "no", CARTESIA_WEBHOOK_SECRETO: `whsec_${LLAVE.toString("base64")}`,
+    RENDER_EXTERNAL_URL: "http://bot.ejemplo", ...env, MANTENER_DESPIERTO: "no", CARTESIA_WEBHOOK_SECRETO: `whsec_${LLAVE.toString("base64")}`,
   });
   const tel = async (ruta, sid = SID) => (await fetch(`${s.url}${ruta}`, { method: "POST", body: new URLSearchParams({ CallSid: sid }) })).text();
   return {
@@ -72,7 +76,8 @@ test("en altavoz la asistente no se escucha a sí misma y sí oye al paciente", 
   const m = await montar();
   const r = await m.tel("/api/telefono");
   assert.match(r, /<Stream url="ws:\/\/bot\.ejemplo\/api\/telefono\/audio">/);
-  assert.deepEqual(m.sesiones, [{ config_overrides: { instructions: "Llama: +525512345678. Hora: {{system__time}}" } }]);
+  assert.equal(m.sesiones.length, 1);
+  assert.match(m.sesiones[0].config_overrides.instructions, /^Llama: \+525512345678\. Hora: .*\d\d:\d\d \(20\d\d-\d\d-\d\d, hora de la clínica\)$/);
   const boleto = r.match(/value="([^"]+)"/)[1], t = telefono(m.s.url, boleto);
   await espera(300);
   decir(m.sofia(), 25);
@@ -141,4 +146,33 @@ test("un número bloqueado o una llamada que ya terminó no llegan a la asistent
   assert.match(await v.tel("/api/telefono"), /<Hangup\/>/);
   assert.equal(m.sesiones.length + v.sesiones.length, 0);
   await Promise.all([m.fin(), v.fin()]);
+});
+
+const CARTESIA_URL = "https://cartesia.ejemplo/voz", AQUI = "http://bot.ejemplo/api/telefono";
+const cambio = (m) => m.cambios.map((c) => Object.fromEntries(new URLSearchParams(c)));
+const conNumero = async (numero, puente, extra) => {
+  const m = await montar({ numero, env: { TELEFONO_NUMERO: "+525500000000", TELEFONO_PUENTE: puente, TELEFONO_RESPALDO_URL: "" }, ...extra });
+  await espera(400);
+  return m;
+};
+
+test("al encender pasa el número por el puente solo si se pide y la prueba salió bien", async () => {
+  const pide = await conNumero({ voice_url: CARTESIA_URL }, "si");
+  assert.deepEqual(cambio(pide), [{ VoiceUrl: AQUI, VoiceMethod: "POST", VoiceFallbackUrl: CARTESIA_URL, VoiceFallbackMethod: "POST" }]);
+  assert.match(await pide.tel("/api/telefono/fin?boleto=nada"), /cartesia\.ejemplo/);
+  const otros = await Promise.all([
+    conNumero({ voice_url: CARTESIA_URL }, ""),
+    conNumero({ voice_url: CARTESIA_URL }, "si", { cartesiaFalla: true }),
+    conNumero({ voice_url: CARTESIA_URL, trunk_sid: "TK1" }, "si"),
+    conNumero({ voice_url: AQUI, voice_fallback_url: CARTESIA_URL }, "si"),
+  ]);
+  for (const m of otros) assert.deepEqual(m.cambios, []);
+  assert.match(await otros[3].tel("/api/telefono/fin?boleto=nada"), /cartesia\.ejemplo/, "después de reiniciar recuerda el respaldo");
+  await Promise.all([pide, ...otros].map((m) => m.fin()));
+});
+
+test("TELEFONO_PUENTE=no regresa el número a la conexión directa", async () => {
+  const m = await conNumero({ voice_url: AQUI, voice_fallback_url: CARTESIA_URL }, "no", { cartesiaFalla: true });
+  assert.deepEqual(cambio(m), [{ VoiceUrl: CARTESIA_URL, VoiceMethod: "POST", VoiceFallbackUrl: "" }]);
+  await m.fin();
 });

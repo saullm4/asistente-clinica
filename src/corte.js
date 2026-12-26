@@ -40,9 +40,14 @@ async function pedirATwilio(llamada, cambio) {
   if (!r.ok) throw new Error(`Twilio respondió ${r.status}: ${(await r.text()).slice(0, 200)}`);
 }
 
-export async function buscarLlamadaTwilio(llamada) {
-  const r = await fetch(`${TWILIO}/2010-04-01/Accounts/${CUENTA}/Calls/${llamada}.json`, { headers: { authorization: AUTORIZACION }, signal: AbortSignal.timeout(4000) });
-  if (!r.ok) throw new Error(`Twilio respondió ${r.status} al buscar la llamada`);
+// Consulta o cambia algo de la cuenta de Twilio (llamadas, números).
+export async function cuentaTwilio(ruta, cambio) {
+  const r = await fetch(`${TWILIO}/2010-04-01/Accounts/${CUENTA}/${ruta}`, {
+    ...(cambio && { method: "POST", body: new URLSearchParams(cambio) }),
+    headers: { authorization: AUTORIZACION },
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!r.ok) throw new Error(`Twilio respondió ${r.status}: ${(await r.text()).slice(0, 200)}`);
   return r.json();
 }
 
