@@ -53,3 +53,6 @@ services:
         sync: false
       - key: CARTESIA_WEBHOOK_SECRETO
         sync: false
+      # Llamadas sin eco: la Voice URL original del número en Twilio (ver README, "Llamadas sin eco en altavoz").
+      - key: TELEFONO_RESPALDO_URL
+        sync: false

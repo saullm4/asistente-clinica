@@ -11,6 +11,7 @@ import { crearDemo } from "./demo.js";
 import { crearLlamadas } from "./llamadas.js";
 import { crearHotel } from "./hotel.js";
 import { crearCorte, revisarTwilio } from "./corte.js";
+import { conectarAudio, crearTelefono } from "./telefono.js";
 import { mesValido, reporte, sospechosas } from "./registro.js";
 import { normalizarTelefono } from "./telefonos.js";
 import { pedirClave } from "./acceso.js";
@@ -43,6 +44,9 @@ app.use("/api/hotel", crearHotel());
 
 // ---------- Tope de 6 minutos en llamadas por teléfono (aviso previo de Cartesia) ----------
 app.use("/api/corte", crearCorte());
+
+// ---------- Llamadas por teléfono sin eco (puente entre Twilio y Cartesia) ----------
+app.use("/api/telefono", crearTelefono());
 
 // ---------- Procesamiento de mensajes (uno a la vez por paciente) ----------
 const colas = new Map();
@@ -244,7 +248,7 @@ app.get("/api/ejemplo/sospechosas", (_req, res) => res.json(sospechosasEjemplo()
 app.get("/api/ejemplo/reporte/:mes", conMes(reporteEjemplo));
 app.get("/api/ejemplo/excel", conExcel(excelEjemplo));
 
-app.listen(PORT, () => {
+const servidor = app.listen(PORT, () => {
   console.log(`\n✅ Asistente de ${agenda.clinica.nombre} escuchando en http://localhost:${PORT}`);
   console.log(`   Panel:      http://localhost:${PORT}/panel.html  (clave: ${!CLAVE_PANEL ? "falta PANEL_CLAVE, el panel no abre" : CLAVE_PANEL === "demo123" ? "demo123 — cámbiala con PANEL_CLAVE" : "la de PANEL_CLAVE"})`);
   console.log(`   Simulador:  http://localhost:${PORT}/simulador.html`);
@@ -255,3 +259,4 @@ app.listen(PORT, () => {
   despierto.iniciar();
   revisarTwilio();
 });
+conectarAudio(servidor);

@@ -42,13 +42,22 @@ async function clasificar(transcripcion) {
   return { motivo: j.motivo, resumen: j.resumen.slice(0, 200), noSupo: j.no_supo.slice(0, 3).map((p) => p.slice(0, 120)) };
 }
 
+// Las llamadas que pasan por el puente (telefono.js) llegan a Cartesia sin número: aquí se recuerda cuál era.
+const origenes = new Map();
+export function anotarOrigen(id, desde) {
+  origenes.set(String(id), desde || "");
+  setTimeout(() => origenes.delete(String(id)), 2 * 3600000).unref();
+}
+
 // Guarda duración y hora de inmediato; si esto falla, Cartesia vuelve a mandar el aviso. Regresa lo que falta por hacer después de contestarle.
 export async function registrarLlamada(d) {
   // Solo llamadas por teléfono a esta asistente: las pruebas en el navegador no traen telephony_params.
-  if (!AGENTE || d?.agent_id !== AGENTE || !d.id || !d.telephony_params || !d.start_time) return null;
+  if (!AGENTE || d?.agent_id !== AGENTE || !d.id || !d.start_time) return null;
+  const delPuente = origenes.has(String(d.id));
+  if (!delPuente && !d.telephony_params) return null;
   const segundos = Math.max(0, Math.round((new Date(d.end_time) - new Date(d.start_time)) / 1000));
   if (!Number.isFinite(segundos)) return null;
-  const desde = normalizarTelefono(d.telephony_params.from) || null;
+  const desde = normalizarTelefono(delPuente ? origenes.get(String(d.id)) : d.telephony_params.from) || null;
   if (d.status === "failed" && desde && (await db.estaBloqueado(desde))) return null; // número bloqueado: no se contestó
   const { motivo } = await db.guardarLlamada({ id: String(d.id), desde, inicio: new Date(d.start_time).toISOString(), segundos });
   if (motivo) return null; // aviso repetido
