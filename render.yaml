@@ -44,7 +44,7 @@ services:
         generateValue: true
       - key: HOTEL_PANEL_CLAVE
         generateValue: true
-      # Tope de 10 minutos en llamadas por teléfono. Si el servicio ya existe, agrégalas a mano en Environment.
+      # Tope de 6 minutos en llamadas por teléfono. Si el servicio ya existe, agrégalas a mano en Environment.
       - key: TWILIO_ACCOUNT_SID
         sync: false
       - key: TWILIO_API_KEY
