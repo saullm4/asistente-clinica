@@ -38,6 +38,7 @@ export async function crearArchivo(dir) {
       return copia(activas().filter((c) => telefonos.includes(c.llamadaDesde)).sort((a, b) => inicio(a) - inicio(b)));
     },
     async citasDesde(iso) { return copia(db.citas.filter((c) => c.inicioUTC >= iso).sort((a, b) => inicio(a) - inicio(b))); },
+    async citasEntre(desde, hasta) { return copia(db.citas.filter((c) => c.inicioUTC >= desde && c.inicioUTC < hasta)); },
     async buscarCita(id) { return copia(buscar(id)); },
     async existeFolio(id) { return Boolean(buscar(id)); },
     // Regresa null si choca con otra cita o con un horario bloqueado (salvo que recepción decida ponerla ahí).

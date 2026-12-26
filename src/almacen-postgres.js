@@ -145,6 +145,7 @@ export async function crearPostgres(url) {
       return (await filas(`SELECT ${CITA} FROM citas WHERE llamada_desde = ANY($1) AND estado = 'confirmada' ORDER BY inicio`, [telefonos])).map(aCita);
     },
     async citasDesde(iso) { return (await filas(`SELECT ${CITA} FROM citas WHERE inicio >= $1 ORDER BY inicio`, [iso])).map(aCita); },
+    async citasEntre(desde, hasta) { return (await filas(`SELECT ${CITA} FROM citas WHERE inicio >= $1 AND inicio < $2`, [desde, hasta])).map(aCita); },
     async buscarCita(id) { return aCita((await filas(`SELECT ${CITA} FROM citas WHERE id = $1`, [id]))[0]) ?? null; },
     async existeFolio(id) { return (await filas("SELECT 1 FROM citas WHERE id = $1", [id])).length > 0; },
     // Regresan null si choca con otra cita o con un horario bloqueado (salvo que recepción decida ponerla ahí).

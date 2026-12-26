@@ -36,8 +36,16 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .b.user{align-self:flex-start;background:#fff}.b.assistant{align-self:flex-end;background:#d9fdd3}
 .resp{display:flex;gap:6px;padding:8px;flex-wrap:wrap}.resp input{flex:1;font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:8px}
 .ev{font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)}.ev small{color:var(--mute)}
-#login{max-width:360px;margin:15vh auto;padding:24px;display:grid;gap:12px}
-#login input{font:inherit;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:8px}
+#entrada{min-height:100vh;min-height:100dvh;background:var(--ink);display:grid;place-items:center;padding:24px 16px}
+#login,#abriendo{width:min(420px,100%);background:linear-gradient(var(--acc) 8px,#fff 8px);border-radius:20px;padding:40px clamp(20px,6vw,36px) 32px;display:grid;gap:18px}
+#login h1,#abriendo h1{margin:0;font-size:26px;line-height:1.2;text-wrap:balance}#login p,#abriendo p{margin:0}
+#login .campo{display:grid;gap:6px}#login .campo label{font-weight:700}
+.clave{display:flex;border:2px solid #8a929c;border-radius:12px;overflow:hidden}.clave:focus-within{border-color:var(--ink);box-shadow:0 0 0 3px var(--acc)}
+.clave input{flex:1;font:inherit;font-size:20px;padding:12px 14px;border:0;outline:0;background:none;color:inherit}
+.clave button{border:0;border-radius:0;font-weight:700;font-size:15px;padding:0 16px}.clave button:focus-visible{outline-offset:-4px}
+#login .recordar{display:flex;gap:12px;align-items:flex-start;cursor:pointer}.recordar input{width:22px;height:22px;margin:2px 0 0;flex:none;accent-color:var(--ink)}.recordar small{display:block;color:var(--mute);font-size:14px}
+#login .pri{font-size:18px;font-weight:700;min-height:54px;border-radius:12px}#login .pri:disabled{opacity:.7;cursor:progress}
+#login details{font-size:15px;border-top:1px solid var(--line);padding-top:14px}#login summary{cursor:pointer;font-weight:600}#login details p{margin-top:8px;color:var(--mute)}
 .vacio{color:var(--mute)}
 .kpi small{display:block;color:var(--mute);font-size:14px}.kpi.hi small{color:var(--ink)}
 .pestanas{display:flex;gap:4px;border-bottom:1px solid var(--line)}
@@ -81,25 +89,32 @@ dialog label.marca{display:flex;align-items:center;gap:10px;font-size:16px}.marc
 </style>
 </head>
 <body>
-<form id="login" hidden>
-  <h1 style="margin:0">Panel de la clínica</h1>
-  <label for="clave">Clave del panel</label>
-  <input id="clave" type="password" autocomplete="current-password">
-  <button class="pri">Entrar</button>
+<div id="entrada">
+<div id="abriendo"><h1 data-clinica>Panel de la clínica</h1><p role="status" id="abriendo-texto">Abriendo el panel…</p></div>
+<form id="login" hidden novalidate>
+  <div><h1 data-clinica>Panel de la clínica</h1><p>Escribe tu clave para ver la agenda.</p></div>
+  <input type="text" name="username" autocomplete="username" value="panel" hidden>
+  <div class="campo"><label for="clave">Clave de acceso</label>
+    <div class="clave"><input id="clave" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="login-aviso"><button type="button" id="ver-clave" aria-label="Mostrar la clave">Ver</button></div></div>
+  <p class="aviso" id="login-aviso" role="alert" hidden></p>
+  <label class="recordar"><input type="checkbox" id="recordar" checked><span>Recordar la clave en este equipo<small>Quita la marca si lo usan otras personas.</small></span></label>
+  <button class="pri" id="entrar">Entrar</button>
+  <details><summary>¿No tienes la clave o no funciona?</summary><p>Pídesela a la persona encargada de la clínica. Escríbela igual que te la dieron: las mayúsculas y minúsculas cuentan.</p></details>
 </form>
+</div>
 <div id="app" hidden>
 <div class="ejemplo" id="ejemplo" hidden>Ejemplo con datos ficticios</div>
 <header><div><h1 id="titulo">Panel</h1><small id="sub"></small></div><div class="acc"><a href="/simulador.html" target="_blank" id="simulador"><button>Abrir simulador</button></a><button id="salir">Salir</button></div></header>
 <main>
   <nav class="pestanas" role="tablist"><button role="tab" data-ver="agenda" aria-selected="true">Agenda</button><button role="tab" data-ver="reporte" aria-selected="false">Reporte del mes</button></nav>
   <div id="ver-reporte" hidden>
-    <div class="barra" style="margin-bottom:20px"><select id="mes" aria-label="Mes del reporte"></select><button id="pdf">Imprimir o guardar en PDF</button></div>
+    <div class="barra" style="margin-bottom:20px"><select id="mes" aria-label="Mes del reporte"></select><div class="acc"><button data-excel="mes">Descargar Excel</button><button id="pdf">Imprimir o guardar en PDF</button></div></div>
     <div id="reporte"></div>
   </div>
   <section class="alerta" id="sospechosas" hidden></section>
   <section class="kpis" id="kpis"></section>
   <div class="cols" id="ver-agenda">
-    <section><div class="barra" style="margin-bottom:12px"><h2 style="margin:0">Agenda</h2><div class="acc" id="anotar" hidden><button class="pri" id="nueva">Nueva cita</button><button id="bloquear">Bloquear horario</button></div></div><div id="citas"></div></section>
+    <section><div class="barra" style="margin-bottom:12px"><h2 style="margin:0">Agenda</h2><div class="acc"><button class="pri" id="nueva" hidden>Nueva cita</button><button id="bloquear" hidden>Bloquear horario</button><button data-excel>Descargar Excel</button></div></div><div id="citas"></div></section>
     <section><h2>Conversaciones</h2><div id="convs"></div><h2 style="margin-top:24px">Actividad</h2><div id="eventos"></div></section>
   </div>
 </main>
@@ -127,6 +142,15 @@ dialog label.marca{display:flex;align-items:center;gap:10px;font-size:16px}.marc
   <p class="aviso" role="alert" hidden></p>
   <div class="acc"><button type="button" data-cerrar>Cerrar</button><button class="pri" data-guardar>Bloquear</button></div>
 </form></dialog>
+<dialog id="dlg-excel" aria-labelledby="excel-titulo"><form novalidate>
+  <h2 id="excel-titulo">Descargar Excel</h2>
+  <p class="nota">Baja las citas y las llamadas de los días que elijas.</p>
+  <div class="libres" id="excel-rapidos" role="group" aria-label="Fechas rápidas"></div>
+  <div class="dos"><label>Desde<input name="desde" type="date"></label><label>Hasta<input name="hasta" type="date"></label></div>
+  <p class="nota" id="excel-nota">El archivo lleva nombres y celulares de pacientes. Guárdalo en un lugar seguro.</p>
+  <p class="aviso" role="alert" hidden></p>
+  <div class="acc"><button type="button" data-cerrar>Cerrar</button><button class="pri" data-guardar>Descargar</button></div>
+</form></dialog>
 <script type="module">
 import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from "./reporte.js";
 {
@@ -134,19 +158,72 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const EJEMPLO = new URLSearchParams(location.search).has("ejemplo");
   let haySospechosas = false, vista = "agenda", datos = null, delMes = null;
-  let clave = localStorage.getItem("panel-clave") || "";
+  // Recordada en el equipo (localStorage) o solo mientras la pestaña esté abierta (sessionStorage).
+  let clave = localStorage.getItem("panel-clave") || sessionStorage.getItem("panel-clave") || "", dentro = false;
   const abiertos = new Set();
   async function api(ruta, cuerpo) {
-    const r = await fetch((EJEMPLO ? "/api/ejemplo" : "/api/panel") + ruta, { method: cuerpo ? "POST" : "GET", headers: { "x-clave": clave, "Content-Type": "application/json" }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
-    if (r.status === 401) { mostrarLogin(); throw new Error("401"); }
+    const r = await pedir(ruta, cuerpo);
+    if (r.status === 401) { if (dentro) salir("La clave cambió. Escribe la nueva para seguir."); throw new Error("401"); }
+    if (r.status === 429) throw new Error("429");
     return r.json();
   }
-  function mostrarLogin() { $("app").hidden = true; $("login").hidden = false; }
-  $("login").addEventListener("submit", (e) => { e.preventDefault(); clave = $("clave").value; localStorage.setItem("panel-clave", clave); todo(); });
-  $("salir").addEventListener("click", () => { localStorage.removeItem("panel-clave"); clave = ""; mostrarLogin(); });
+  const pedir = (ruta, cuerpo) => fetch((EJEMPLO ? "/api/ejemplo" : "/api/panel") + ruta, { method: cuerpo ? "POST" : "GET", headers: { "x-clave": encodeURI(clave), "Content-Type": "application/json" }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+
+  // ---------- Entrar y salir ----------
+  function avisoLogin(texto = "", clase = "") { const p = $("login-aviso"); p.className = `aviso ${clase}`; p.textContent = texto; p.hidden = !texto; }
+  function mostrarLogin(texto, clase) {
+    $("app").hidden = $("abriendo").hidden = true; $("entrada").hidden = $("login").hidden = false;
+    avisoLogin(texto, clase); $("clave").focus();
+  }
+  function olvidar() { localStorage.removeItem("panel-clave"); sessionStorage.removeItem("panel-clave"); clave = ""; }
+  function salir(texto) {
+    dentro = false; olvidar(); document.querySelectorAll("dialog[open]").forEach((d) => d.close());
+    $("clave").value = ""; taparClave(true); mostrarLogin(texto, "duda");
+  }
+  function taparClave(tapar) {
+    $("clave").type = tapar ? "password" : "text"; $("ver-clave").textContent = tapar ? "Ver" : "Ocultar"; $("ver-clave").setAttribute("aria-label", tapar ? "Mostrar la clave" : "Ocultar la clave");
+  }
+  // Prueba la clave y abre el panel. Regresa qué salió mal, o "" si entró.
+  async function entrar() {
+    let r;
+    try { r = await pedir("/estado"); if (r.ok) datos = await r.json(); } catch { return "conexion"; }
+    if (r.status === 401) return "clave";
+    if (r.status === 429) return "espera";
+    if (!r.ok) return "conexion";
+    dentro = true; pintar(datos); cargarReporte(); cargarSospechosas();
+    return "";
+  }
+  const PROBLEMA = {
+    clave: "Esa clave no es correcta. Toca “Ver” para revisar cómo la escribiste.",
+    espera: "Hubo demasiados intentos. Espera 15 minutos y vuelve a probar.",
+    conexion: "No se pudo conectar. Revisa tu internet y vuelve a intentar en un momento.",
+  };
+  $("login").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clave = $("clave").value.trim();
+    if (!clave) return mostrarLogin("Escribe la clave para entrar.", "duda");
+    const b = $("entrar"); b.disabled = true; b.textContent = "Entrando…"; avisoLogin();
+    const mal = await entrar();
+    b.disabled = false; b.textContent = "Entrar";
+    if (mal) { clave = ""; mostrarLogin(PROBLEMA[mal], mal === "clave" ? "" : "duda"); if (mal === "clave") $("clave").select(); return; }
+    localStorage.removeItem("panel-clave"); sessionStorage.removeItem("panel-clave");
+    ($("recordar").checked ? localStorage : sessionStorage).setItem("panel-clave", clave);
+    $("clave").value = ""; taparClave(true);
+  });
+  $("clave").addEventListener("input", () => avisoLogin());
+  $("clave").addEventListener("keyup", (e) => { if (e.getModifierState?.("CapsLock") && $("login-aviso").hidden) avisoLogin("Tienes activadas las mayúsculas (Bloq Mayús).", "duda"); });
+  $("ver-clave").addEventListener("click", () => { taparClave($("clave").type === "text"); $("clave").focus(); });
+  $("salir").addEventListener("click", () => salir());
+  // Al volver con la clave ya guardada: si no hay internet se sigue intentando, sin pedirla otra vez.
+  async function abrir() {
+    const mal = await entrar();
+    if (mal === "conexion") { $("abriendo-texto").textContent = "No hay conexión. Intentando de nuevo…"; return setTimeout(abrir, 4000); }
+    if (mal === "clave") return salir("La clave cambió. Escribe la nueva para seguir.");
+    if (mal) mostrarLogin(PROBLEMA[mal], "duda");
+  }
 
   function pintar(d) {
-    $("login").hidden = true; $("app").hidden = false;
+    $("entrada").hidden = true; $("app").hidden = false;
     $("titulo").textContent = d.clinica.nombre;
     $("sub").textContent = `Asistente: ${d.clinica.asistente} · WhatsApp ${d.whatsapp ? "conectado" : "sin conectar (modo simulador)"}${d.permanentes ? "" : " · Citas de prueba: se borran al reiniciar"}`;
     const activas = d.citas.filter((c) => c.estado === "confirmada");
@@ -156,7 +233,7 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
     const kp = [["Citas hoy", deHoy.length, 1], ["Próximas citas", futuras.length], ["Conversaciones", d.conversaciones.length], ["Recordatorios enviados", recs]];
     if (delMes) kp.push(["Minutos usados este mes", delMes.minutos.toLocaleString("es-MX"), 0, `${medidor(delMes)}<small>${avisoMinutos(delMes)}</small>`]);
     $("kpis").innerHTML = kp.map(([l, v, hi, extra = ""]) => `<div class="kpi ${hi ? "hi" : ""}"><b>${v}</b>${l}${extra}</div>`).join("");
-    $("anotar").hidden = EJEMPLO;
+    $("nueva").hidden = $("bloquear").hidden = EJEMPLO;
     const lista = [...d.citas.filter((c) => c.estado !== "confirmada" || new Date(c.inicioUTC) > Date.now() - 864e5), ...(d.cierres || []).map((x) => ({ ...x, cierre: true, inicioUTC: x.inicio }))]
       .sort((a, b) => a.inicioUTC.localeCompare(b.inicioUTC));
     $("citas").innerHTML = lista.length ? lista.map((c) => c.cierre ? `
@@ -176,24 +253,24 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
     document.querySelectorAll(".msgs").forEach((m) => (m.scrollTop = m.scrollHeight));
   }
   async function cargar() {
-    if (document.activeElement?.closest?.(".resp")) return; // no repintar mientras escribes
-    try { datos = await api("/estado"); pintar(datos); } catch {}
+    if (!dentro || document.activeElement?.closest?.(".resp")) return; // no repintar mientras escribes
+    try { const d = await api("/estado"); if (!dentro || !d.citas) return; datos = d; pintar(datos); } catch {}
     if (dCita.open) verLibres(); // la asistente pudo dar una de esas horas hace un momento
   }
   // Las cifras del mes cambian poco: se piden cada minuto, no cada 5 segundos.
   async function cargarReporte() {
-    if (!datos) return;
+    if (!dentro) return;
     if (!$("mes").options.length) $("mes").innerHTML = mesesAnteriores(datos.hoy).map((m) => `<option value="${m}">${nombreMes(m)}</option>`).join("");
     const actual = datos.hoy.slice(0, 7), mes = $("mes").value;
     try {
       delMes = await api(`/reporte/${actual}`);
       const r = mes === actual ? delMes : vista === "reporte" ? await api(`/reporte/${mes}`) : null;
       if (r && mes === $("mes").value && !document.querySelector("#reporte details[open]")) pintarReporte($("reporte"), r, datos.clinica);
-      pintar(datos);
+      if (dentro) pintar(datos);
     } catch {}
   }
   async function cargarSospechosas() {
-    if (!datos) return;
+    if (!dentro) return;
     try {
       const { llamadas, otrosBloqueados } = await api("/sospechosas");
       const bloqueo = (tel, si) => (tel && !EJEMPLO ? `<button data-bloq="${esc(tel)}" data-v="${si ? "" : "1"}">${si ? "Desbloquear" : "Bloquear número"}</button>` : "");
@@ -280,9 +357,41 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
       avisar(fCierre, `Quedó bloqueado. Ya había ${r.citasDentro === 1 ? "1 cita" : `${r.citasDentro} citas`} en ese horario: en la agenda se marca “en horario bloqueado”. Habla con el paciente para cambiarla o cancelarla.`, "duda");
     });
   });
+  // ---------- Descargar Excel ----------
+  const dExcel = $("dlg-excel"), fExcel = dExcel.querySelector("form");
+  const finDeMes = (mes) => { const [y, m] = mes.split("-").map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
+  const delMesCompleto = (mes) => [`${mes}-01`, finDeMes(mes)];
+  function marcarRapido() { $("excel-rapidos").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.desde === fExcel.desde.value && b.dataset.hasta === fExcel.hasta.value)); }
+  function ponerRango(desde, hasta) { fExcel.desde.value = desde; fExcel.hasta.value = hasta; avisar(fExcel); marcarRapido(); }
+  function abrirExcel(mes) {
+    const [actual, pasado] = mesesAnteriores(datos.hoy, 2), anio = datos.hoy.slice(0, 4);
+    const rapidos = [["Hoy", datos.hoy, datos.hoy], ["Este mes", ...delMesCompleto(actual)], ["Mes pasado", ...delMesCompleto(pasado)], [`Todo ${anio}`, `${anio}-01-01`, `${anio}-12-31`]];
+    $("excel-rapidos").innerHTML = rapidos.map(([t, a, b]) => `<button type="button" data-desde="${a}" data-hasta="${b}">${t}</button>`).join("");
+    if (EJEMPLO) $("excel-nota").textContent = "Este archivo es un ejemplo con datos ficticios.";
+    ponerRango(...delMesCompleto(mes)); dExcel.showModal();
+  }
+  $("excel-rapidos").addEventListener("click", (e) => { if (e.target.dataset.desde) ponerRango(e.target.dataset.desde, e.target.dataset.hasta); });
+  fExcel.addEventListener("input", () => { avisar(fExcel); marcarRapido(); });
+  fExcel.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const b = fExcel.querySelector("[data-guardar]"), desde = fExcel.desde.value, hasta = fExcel.hasta.value;
+    b.disabled = true; b.textContent = "Preparando…"; avisar(fExcel);
+    try {
+      const r = await pedir(`/excel?${new URLSearchParams({ desde, hasta })}`);
+      if (r.status === 401) salir("La clave cambió. Escribe la nueva para seguir.");
+      else if (!r.ok) avisar(fExcel, (await r.json()).error);
+      else {
+        const url = URL.createObjectURL(await r.blob()), a = document.createElement("a");
+        a.href = url; a.download = `citas-${desde}-a-${hasta}.xlsx`; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        avisar(fExcel, "Listo. Busca el archivo en tus descargas.", "bien");
+      }
+    } catch { avisar(fExcel, "No se pudo descargar. Revisa tu internet y vuelve a intentar."); }
+    b.disabled = false; b.textContent = "Descargar";
+  });
+
   document.querySelectorAll("[data-cerrar]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
 
-  const todo = () => cargar().then(() => Promise.all([cargarReporte(), cargarSospechosas()]));
   function ver(v) {
     vista = v;
     document.querySelectorAll("[data-ver]").forEach((b) => b.setAttribute("aria-selected", b.dataset.ver === v));
@@ -295,6 +404,7 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.ver) return ver(b.dataset.ver);
+    if ("excel" in b.dataset) return abrirExcel(b.dataset.excel ? $("mes").value : datos.hoy.slice(0, 7));
     if (b.dataset.cam) return abrirCita(datos.citas.find((c) => c.id === b.dataset.cam));
     if (b.dataset.quitar) { b.disabled = true; await api(`/cierre/${b.dataset.quitar}/quitar`, {}); return cargar(); }
     if (b.dataset.rec) { b.disabled = true; const r = await api(`/recordatorio/${b.dataset.rec}`, {}); b.textContent = r.ok ? "Enviado ✓" : "Error"; if (!r.ok) b.title = r.error; setTimeout(cargar, 1200); }
@@ -305,7 +415,8 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
     if (b.dataset.env) { const inp = b.parentElement.querySelector("input"); if (!inp.value.trim()) return; b.disabled = true; await api(`/conversacion/${b.dataset.env}/responder`, { texto: inp.value }); inp.value = ""; inp.blur(); b.disabled = false; cargar(); }
   });
   if (EJEMPLO) { $("ejemplo").hidden = false; $("salir").hidden = $("simulador").hidden = true; }
-  if (clave || EJEMPLO) todo(); else mostrarLogin();
+  else fetch("/salud").then((r) => r.json()).then((d) => document.querySelectorAll("[data-clinica]").forEach((h) => { h.textContent = d.clinica; })).catch(() => {});
+  if (clave || EJEMPLO) abrir(); else mostrarLogin();
   if (!EJEMPLO) { setInterval(cargar, 5000); setInterval(cargarReporte, 60000); setInterval(cargarSospechosas, 60000); }
 }
 </script>
