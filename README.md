@@ -39,6 +39,7 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 | `src/whatsapp.js` | Envío de mensajes por WhatsApp Cloud API |
 | `src/llamadas.js` | Lo que la asistente de voz puede hacer con la agenda durante una llamada |
 | `src/hotel.js` | Abre la llamada de prueba del hotel con Cartesia |
+| `src/telefono.js` | Puente entre Twilio y Cartesia: quita el eco en altavoz |
 | `src/corte.js` | Corta a los 6 minutos las llamadas por teléfono |
 | `src/registro.js` | Guarda cada llamada al colgar y calcula el reporte del mes |
 | `src/acceso.js` | Revisa la clave del panel y frena a quien prueba muchas |
@@ -117,6 +118,16 @@ La Sofía del Nuevo Hotel Alameda es un agente de Cartesia aparte (`HOTEL_AGENTE
   2. En https://play.cartesia.ai/webhooks crea un webhook con la URL `https://TU-BOT.onrender.com/api/corte` y pon su secreto en Render como `CARTESIA_WEBHOOK_SECRETO`.
   3. Al final, ponlo en el agente como `initiation_webhook_id`. Si el bot no contesta en 5 segundos la llamada no entra, así que el bot debe estar despierto.
 - **Llamadas salientes:** se pone `max_call_duration_minutes` al hacerlas; el aviso previo no trae el identificador de Twilio.
+
+### Llamadas sin eco en altavoz
+
+En altavoz, la voz de la asistente regresa por la línea; Cartesia la toma como si hablara el paciente y ella se corta y repite. `src/telefono.js` pasa el audio por el bot y le manda silencio a Cartesia mientras la asistente habla y `ECO_COLA_MS` (350) después. A cambio, no se le puede interrumpir: lo que se diga encima de ella no se oye.
+
+1. En Render pon `CARTESIA_API_KEY` y las tres claves de Twilio de arriba.
+2. En Twilio, en el número, copia la **Voice URL** actual (la que puso Cartesia) y guárdala en Render como `TELEFONO_RESPALDO_URL`. Si algo falla antes de contestar, la llamada se va por ahí.
+3. En el mismo número, pon esa URL también en **Primary handler fails** y cambia la **Voice URL** a `https://TU-BOT.onrender.com/api/telefono` (POST).
+
+Para regresar a como estaba, vuelve a poner la URL original en **Voice URL**. Por el puente, los números bloqueados, el tope de 6 minutos y el registro funcionan igual. Si el bot se reinicia (por ejemplo, al publicar cambios), las llamadas en curso se cortan.
 
 ### Minutos y reporte del mes
 

@@ -40,6 +40,12 @@ async function pedirATwilio(llamada, cambio) {
   if (!r.ok) throw new Error(`Twilio respondió ${r.status}: ${(await r.text()).slice(0, 200)}`);
 }
 
+export async function buscarLlamadaTwilio(llamada) {
+  const r = await fetch(`${TWILIO}/2010-04-01/Accounts/${CUENTA}/Calls/${llamada}.json`, { headers: { authorization: AUTORIZACION }, signal: AbortSignal.timeout(4000) });
+  if (!r.ok) throw new Error(`Twilio respondió ${r.status} al buscar la llamada`);
+  return r.json();
+}
+
 // Al encender se prueban las claves de Twilio, para no enterarse en plena llamada de que están mal. En el registro nunca sale su valor.
 const tipoDe = (v) => (/^AC[0-9a-f]{32}$/.test(v) ? "un Account SID (AC)" : /^SK[0-9a-f]{32}$/.test(v) ? "el SID de una API key (SK)" : `otra cosa, de ${v.length} caracteres`);
 export async function revisarTwilio() {
@@ -55,7 +61,7 @@ export async function revisarTwilio() {
 }
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function limitar(llamada) {
+export async function limitar(llamada) {
   const inicio = Date.now();
   for (const pausa of INTENTOS) {
     await esperar(pausa);
