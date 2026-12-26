@@ -90,6 +90,21 @@ export function crearTelefono() {
     }
   });
 
+  // Temporal, para medir el eco: entrega solo las grabaciones de REVISION_LLAMADAS y solo con la clave. Sin las dos variables no existe.
+  rutas.get("/grabacion/:id", async (req, res) => {
+    const clave = process.env.REVISION_CLAVE || "", permitidas = (process.env.REVISION_LLAMADAS || "").split(",").filter(Boolean);
+    const huella = (t) => crypto.createHash("sha256").update(t).digest();
+    if (clave.length < 32 || !permitidas.length || !crypto.timingSafeEqual(huella(clave), huella(String(req.headers["x-clave"] || "")))) return res.sendStatus(404);
+    if (!permitidas.includes(req.params.id)) return res.sendStatus(404);
+    try {
+      const r = await fetch(`${CARTESIA}/agents/calls/${req.params.id}/audio`, { headers: { authorization: `Bearer ${CLAVE}`, "Cartesia-Version": VERSION }, signal: AbortSignal.timeout(60000) });
+      if (!r.ok) return res.status(502).json({ error: `Cartesia respondió ${r.status}` });
+      res.set("Cache-Control", "no-store").type("audio/wav").send(Buffer.from(await r.arrayBuffer()));
+    } catch (e) {
+      res.status(502).json({ error: e.message });
+    }
+  });
+
   // Twilio llega aquí cuando se cierra el audio. Si la asistente nunca contestó, todavía se puede atender por el respaldo.
   rutas.post("/fin", (req, res) => (boletos.get(String(req.query.boleto))?.contestada ? twiml(res, "<Hangup/>") : alRespaldo(res)));
   return rutas;

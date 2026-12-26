@@ -18,6 +18,7 @@ async function montar({ cartesiaFalla = false, llamada = {}, numero, env } = {})
   const cartesia = http.createServer((req, res) => {
     let b = ""; req.on("data", (d) => { b += d; }).on("end", () => {
       if (cartesiaFalla) { res.writeHead(500); return res.end("{}"); }
+      if (req.url.endsWith("/audio")) return res.end("audio");
       if (req.method === "GET") return res.end(JSON.stringify({ config: { instructions: "Llama: {{system__caller_id}}. Hora: {{system__time}}" } }));
       sesiones.push(JSON.parse(b));
       res.end(JSON.stringify({ url: `ws://localhost:${cartesia.address().port}/ws`, token: "t", call_id: "ac_1" }));
@@ -175,4 +176,13 @@ test("TELEFONO_PUENTE=no regresa el número a la conexión directa", async () =>
   const m = await conNumero({ voice_url: AQUI, voice_fallback_url: CARTESIA_URL }, "no", { cartesiaFalla: true });
   assert.deepEqual(cambio(m), [{ VoiceUrl: CARTESIA_URL, VoiceMethod: "POST", VoiceFallbackUrl: "" }]);
   await m.fin();
+});
+
+test("las grabaciones solo salen con la clave y si están en la lista", async () => {
+  const clave = "c".repeat(40), pedir = (m, id, k) => fetch(`${m.s.url}/api/telefono/grabacion/${id}`, { headers: k ? { "x-clave": k } : {} });
+  const m = await montar({ env: { REVISION_CLAVE: clave, REVISION_LLAMADAS: "ac_1,ac_2" } }), sin = await montar();
+  const r = await pedir(m, "ac_1", clave);
+  assert.deepEqual([r.status, await r.text()], [200, "audio"]);
+  for (const x of [pedir(m, "ac_1"), pedir(m, "ac_1", "otra"), pedir(m, "ac_3", clave), pedir(sin, "ac_1", clave), pedir(sin, "ac_1")]) assert.equal((await x).status, 404);
+  await Promise.all([m.fin(), sin.fin()]);
 });
