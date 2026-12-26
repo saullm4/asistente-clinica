@@ -123,11 +123,10 @@ La Sofía del Nuevo Hotel Alameda es un agente de Cartesia aparte (`HOTEL_AGENTE
 
 En altavoz, la voz de la asistente regresa por la línea; Cartesia la toma como si hablara el paciente y ella se corta y repite. `src/telefono.js` pasa el audio por el bot y le manda silencio a Cartesia mientras la asistente habla y `ECO_COLA_MS` (350) después. A cambio, no se le puede interrumpir: lo que se diga encima de ella no se oye.
 
-1. En Render pon `CARTESIA_API_KEY` y las tres claves de Twilio de arriba.
-2. En Twilio, en el número, copia la **Voice URL** actual (la que puso Cartesia) y guárdala en Render como `TELEFONO_RESPALDO_URL`. Si algo falla antes de contestar, la llamada se va por ahí.
-3. En el mismo número, pon esa URL también en **Primary handler fails** y cambia la **Voice URL** a `https://TU-BOT.onrender.com/api/telefono` (POST).
+1. En Render pon `CARTESIA_API_KEY`, las tres claves de Twilio de arriba y `TELEFONO_NUMERO` (con lada, `+52...`). Al encender, el bot abre una sesión, cuelga al oír el saludo y el registro debe decir `[telefono] prueba correcta`.
+2. Pon `TELEFONO_PUENTE=si`. Si la prueba sale bien, el bot cambia la Voice URL del número en Twilio a `/api/telefono` y deja la de Cartesia como respaldo: por ahí contesta si algo falla antes de empezar o el bot no responde.
 
-Para regresar a como estaba, vuelve a poner la URL original en **Voice URL**. Por el puente, los números bloqueados, el tope de 6 minutos y el registro funcionan igual. Si el bot se reinicia (por ejemplo, al publicar cambios), las llamadas en curso se cortan.
+Para regresar a como estaba, pon `TELEFONO_PUENTE=no`. Por el puente, los números bloqueados, el tope de 6 minutos y el registro funcionan igual. Si el bot se reinicia (por ejemplo, al publicar cambios), las llamadas en curso se cortan.
 
 ### Minutos y reporte del mes
 

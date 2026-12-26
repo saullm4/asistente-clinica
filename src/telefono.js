@@ -2,13 +2,14 @@
 // Cartesia no quita el eco ni deja apagar las interrupciones, así que el audio pasa por aquí:
 // mientras la asistente habla (y un momento después) Cartesia recibe silencio en lugar de la línea.
 // A cambio, no se le puede interrumpir: lo que se diga encima de ella no se oye.
-// Si algo falla antes de contestar, la llamada se manda a TELEFONO_RESPALDO_URL, la conexión directa de Cartesia.
+// Si algo falla antes de contestar, la llamada se manda a la conexión directa de Cartesia, que queda guardada
+// en Twilio como respaldo del número (o en TELEFONO_RESPALDO_URL).
 import crypto from "node:crypto";
 import express from "express";
 import { WebSocket, WebSocketServer } from "ws";
 import * as agenda from "./agenda.js";
 import * as db from "./db.js";
-import { buscarLlamadaTwilio, limitar } from "./corte.js";
+import { cuentaTwilio, limitar } from "./corte.js";
 import { anotarOrigen } from "./registro.js";
 import { normalizarTelefono } from "./telefonos.js";
 
@@ -16,8 +17,10 @@ const CLAVE = (process.env.CARTESIA_API_KEY || "").trim();
 const CARTESIA = process.env.CARTESIA_URL || "https://api.cartesia.ai";
 const VERSION = "2026-08-14";
 const AGENTE = process.env.LLAMADAS_AGENTE || agenda.clinica.agente_cartesia || "";
-const RESPALDO = (process.env.TELEFONO_RESPALDO_URL || "").trim();
+let respaldo = (process.env.TELEFONO_RESPALDO_URL || "").trim();
 const COLA_MS = Number(process.env.ECO_COLA_MS || 350); // lo que tarda en apagarse el eco después de la última palabra
+const NUMERO = (process.env.TELEFONO_NUMERO || "").trim(); // con lada: +52...
+const PUENTE = (process.env.TELEFONO_PUENTE || "").trim().toLowerCase(); // "si" pasa el número por aquí, "no" lo regresa
 const RUTA_AUDIO = "/api/telefono/audio";
 const TONO = 8; // bytes por milisegundo en mu-law de 8000 Hz
 
@@ -25,8 +28,8 @@ const boletos = new Map(); // un boleto por llamada: sin él nadie puede abrir u
 
 const xml = (t) => String(t).replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const twiml = (res, cuerpo) => res.type("text/xml").send(`<?xml version="1.0" encoding="UTF-8"?><Response>${cuerpo}</Response>`);
-const alRespaldo = (res) => twiml(res, RESPALDO
-  ? `<Redirect method="POST">${xml(RESPALDO)}</Redirect>`
+const alRespaldo = (res) => twiml(res, respaldo
+  ? `<Redirect method="POST">${xml(respaldo)}</Redirect>`
   : `<Say language="es-MX">Por el momento no podemos contestar. Por favor llame más tarde.</Say><Hangup/>`);
 
 async function pedirACartesia(ruta, opciones = {}) {
@@ -39,11 +42,16 @@ async function pedirACartesia(ruta, opciones = {}) {
   return r.json();
 }
 
-// Fuera de su propia conexión telefónica, Cartesia no conoce el número del que llaman: se escribe en las instrucciones vigentes.
+const textoAhora = () => {
+  const { fecha, hora } = agenda.ahoraLocal();
+  return `${agenda.fechaBonita(fecha)}, ${hora} (${fecha}, hora de la clínica)`;
+};
+
+// Fuera de su propia conexión telefónica, Cartesia no conoce el número del que llaman: se escribe, con la hora, en las instrucciones vigentes.
 async function abrirSesion(desde) {
   const { config } = await pedirACartesia(`/v1/agents/${AGENTE}`);
   if (!config?.instructions) throw new Error("Cartesia no regresó las instrucciones");
-  const instructions = config.instructions.replaceAll("{{system__caller_id}}", desde ? `+${desde}` : "");
+  const instructions = config.instructions.replaceAll("{{system__caller_id}}", desde ? `+${desde}` : "").replaceAll("{{system__time}}", textoAhora());
   const s = await pedirACartesia(`/v1/agents/websocket/${AGENTE}/sessions`, { method: "POST", body: JSON.stringify({ config_overrides: { instructions } }) });
   const url = new URL(s.url);
   url.searchParams.set("cartesia_version", VERSION);
@@ -60,7 +68,7 @@ export function crearTelefono() {
     if (!CLAVE || !AGENTE || !process.env.RENDER_EXTERNAL_URL || !/^CA[0-9a-f]{32}$/i.test(sid)) return alRespaldo(res);
     try {
       // La petición no prueba quién la manda: el número y el estado se le preguntan a Twilio.
-      const ll = await buscarLlamadaTwilio(sid);
+      const ll = await cuentaTwilio(`Calls/${sid}.json`);
       if (ll.direction !== "inbound" || !["queued", "ringing", "in-progress"].includes(ll.status)) return twiml(res, "<Hangup/>");
       const desde = normalizarTelefono(ll.from);
       if (desde && (await db.estaBloqueado(desde).catch(() => false))) {
@@ -95,6 +103,52 @@ export function conectarAudio(servidor) {
   });
 }
 
+const ABRIR = JSON.stringify({ type: "session_create", audio: { input_format: "mulaw_8000", output_delivery: "speaking_pace", continuous_input: true } });
+
+// Al encender: comprueba que la asistente contesta por el puente (cuelga al oír el saludo) y acomoda el número en Twilio.
+function probarSaludo(url) {
+  return new Promise((bien, mal) => {
+    const ws = new WebSocket(url);
+    const fin = (error) => { clearTimeout(reloj); ws.removeAllListeners("close"); ws.close(1000); if (error) mal(new Error(error)); else bien(); };
+    const reloj = setTimeout(() => fin("no se oyó el saludo en 15 segundos"), 15000);
+    ws.on("open", () => ws.send(ABRIR));
+    ws.on("message", (crudo) => {
+      const e = JSON.parse(crudo);
+      if (e.type === "audio_output") fin();
+      if (e.type === "error") fin(`${e.code || ""} ${e.message || ""}`);
+    });
+    ws.on("error", (e) => fin(e.message));
+    ws.on("close", (codigo) => fin(`se cerró sin saludar (${codigo})`));
+  });
+}
+
+export async function acomodarNumero() {
+  if (!NUMERO) return;
+  try {
+    const { incoming_phone_numbers: [n] = [] } = await cuentaTwilio(`IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(NUMERO)}`);
+    if (!n) throw new Error("ese número no está en la cuenta de Twilio");
+    const aqui = new URL("/api/telefono", process.env.RENDER_EXTERNAL_URL).href, puesto = n.voice_url === aqui;
+    if (puesto) respaldo ||= n.voice_fallback_url || "";
+    const cambiar = (c) => cuentaTwilio(`IncomingPhoneNumbers/${n.sid}.json`, c);
+    if (puesto && PUENTE === "no") {
+      if (!respaldo) throw new Error("no hay respaldo al cual regresar");
+      await cambiar({ VoiceUrl: respaldo, VoiceMethod: "POST", VoiceFallbackUrl: "" });
+      return console.log("[telefono] el número regresó a la conexión directa de Cartesia");
+    }
+    await probarSaludo(await abrirSesion(""));
+    console.log("[telefono] prueba correcta: la asistente saludó por el puente");
+    if (puesto) return console.log("[telefono] el número ya pasa por el puente");
+    if (PUENTE !== "si") return console.log("[telefono] el número sigue directo con Cartesia");
+    // Con una app o troncal, Twilio no usa voice_url: cambiarla no serviría.
+    if (!n.voice_url || n.voice_application_sid || n.trunk_sid) throw new Error("el número no usa una Voice URL; no se cambió");
+    await cambiar({ VoiceUrl: aqui, VoiceMethod: "POST", VoiceFallbackUrl: n.voice_url, VoiceFallbackMethod: n.voice_method || "POST" });
+    respaldo ||= n.voice_url;
+    console.log("[telefono] el número ya pasa por el puente; el respaldo es la conexión directa");
+  } catch (e) {
+    console.error(`[telefono] no se acomodó el número: ${e.message}`);
+  }
+}
+
 function atender(twilio) {
   let cartesia = null, stream = "", lista = false, boleto = null;
   let pendientes = 0, sonandoHasta = 0, callarHasta = 0;
@@ -110,7 +164,7 @@ function atender(twilio) {
 
   function conectar() {
     cartesia = new WebSocket(boleto.url);
-    cartesia.on("open", () => cartesia.send(JSON.stringify({ type: "session_create", audio: { input_format: "mulaw_8000", output_delivery: "speaking_pace", continuous_input: true } })));
+    cartesia.on("open", () => cartesia.send(ABRIR));
     cartesia.on("message", (crudo) => {
       let e;
       try { e = JSON.parse(crudo); } catch { return; }

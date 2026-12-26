@@ -11,7 +11,7 @@ import { crearDemo } from "./demo.js";
 import { crearLlamadas } from "./llamadas.js";
 import { crearHotel } from "./hotel.js";
 import { crearCorte, revisarTwilio } from "./corte.js";
-import { conectarAudio, crearTelefono } from "./telefono.js";
+import { acomodarNumero, conectarAudio, crearTelefono } from "./telefono.js";
 import { mesValido, reporte, sospechosas } from "./registro.js";
 import { normalizarTelefono } from "./telefonos.js";
 import { pedirClave } from "./acceso.js";
@@ -258,5 +258,6 @@ const servidor = app.listen(PORT, () => {
   recordatorios.iniciar();
   despierto.iniciar();
   revisarTwilio();
+  acomodarNumero();
 });
 conectarAudio(servidor);
