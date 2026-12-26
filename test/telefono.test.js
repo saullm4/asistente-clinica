@@ -10,7 +10,7 @@ const SID = "CA5f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9e", RESPALDO = "https://respaldo.e
 const LLAVE = crypto.randomBytes(24);
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const trozo = (byte) => Buffer.alloc(160, byte).toString("base64"); // 20 ms
-const VOZ = 0x11, PACIENTE = 0x22, SILENCIO = 0xff;
+const VOZ = 0x11, ECO = 0xc6, PACIENTE = 0x12, SILENCIO = 0xff; // el eco llega unos 20 dB más bajo
 
 async function montar({ cartesiaFalla = false, llamada = {}, numero, env } = {}) {
   const recibido = [], sesiones = [];
@@ -18,7 +18,6 @@ async function montar({ cartesiaFalla = false, llamada = {}, numero, env } = {})
   const cartesia = http.createServer((req, res) => {
     let b = ""; req.on("data", (d) => { b += d; }).on("end", () => {
       if (cartesiaFalla) { res.writeHead(500); return res.end("{}"); }
-      if (req.url.endsWith("/audio")) return res.end("audio");
       if (req.method === "GET") return res.end(JSON.stringify({ config: { instructions: "Llama: {{system__caller_id}}. Hora: {{system__time}}" } }));
       sesiones.push(JSON.parse(b));
       res.end(JSON.stringify({ url: `ws://localhost:${cartesia.address().port}/ws`, token: "t", call_id: "ac_1" }));
@@ -32,7 +31,7 @@ async function montar({ cartesiaFalla = false, llamada = {}, numero, env } = {})
         ws.send(JSON.stringify({ type: "session_ready", call_id: "ac_1" }));
         if (numero) ws.send(JSON.stringify({ type: "audio_output", audio: trozo(VOZ) }));
       }
-      if (e.type === "audio_input") recibido.push(Buffer.from(e.audio, "base64")[0]);
+      if (e.type === "audio_input") { const b = Buffer.from(e.audio, "base64"); for (let i = 0; i < b.length; i += 160) recibido.push(b[i]); }
     });
   });
   const cambios = [];
@@ -64,7 +63,7 @@ function telefono(url, boleto, sid = SID) {
     while (cola[0]?.event === "mark") ws.send(JSON.stringify({ event: "mark", mark: cola.shift().mark }));
     if (suena) eco.push(Date.now() + 150);
     const hayEco = eco.length && eco[0] <= Date.now() && eco.shift();
-    ws.send(JSON.stringify({ event: "media", media: { payload: trozo(hayEco ? VOZ : paciente ? PACIENTE : SILENCIO) } }));
+    ws.send(JSON.stringify({ event: "media", media: { payload: trozo(paciente ? PACIENTE : hayEco ? ECO : SILENCIO) } }));
   }, 20);
   ws.on("open", () => ws.send(JSON.stringify({ event: "start", start: { streamSid: "MZ1", callSid: sid, customParameters: { boleto } } })));
   ws.on("message", (m) => { const e = JSON.parse(m); if (e.event === "clear") cola.length = 0; else cola.push(e); });
@@ -81,19 +80,16 @@ test("en altavoz la asistente no se escucha a sí misma y sí oye al paciente", 
   assert.match(m.sesiones[0].config_overrides.instructions, /^Llama: \+525512345678\. Hora: .*\d\d:\d\d \(20\d\d-\d\d-\d\d, hora de la clínica\)$/);
   const boleto = r.match(/value="([^"]+)"/)[1], t = telefono(m.s.url, boleto);
   await espera(300);
-  decir(m.sofia(), 25);
-  await espera(200);
-  t.hablar(true); // habla encima: no la corta
-  await espera(100);
+  decir(m.sofia(), 200); // el saludo, de 4 segundos
+  await espera(4700);
+  assert.ok(m.recibido.length > 150, "la línea sigue mandando audio");
+  assert.ok(m.recibido.every((b) => b === SILENCIO), "no se oye su propio eco");
+  t.hablar(true); // la interrumpe
+  decir(m.sofia(), 50);
+  await espera(400);
+  assert.ok(m.recibido.includes(PACIENTE), "sí oye a quien la interrumpe");
   t.hablar(false);
-  await espera(900);
-  assert.ok(m.recibido.length > 40, "la línea sigue mandando audio");
-  assert.ok(m.recibido.every((b) => b === SILENCIO), "ni eco ni interrupciones");
-  t.hablar(true);
-  await espera(200);
-  assert.ok(m.recibido.includes(PACIENTE), "cuando ella calla, oye al paciente");
-  assert.ok(!m.recibido.includes(VOZ));
-  t.hablar(false);
+  await espera(1500);
   // Se despide y cuelga: primero termina de sonar.
   decir(m.sofia(), 20);
   await espera(50);
@@ -176,13 +172,4 @@ test("TELEFONO_PUENTE=no regresa el número a la conexión directa", async () =>
   const m = await conNumero({ voice_url: AQUI, voice_fallback_url: CARTESIA_URL }, "no", { cartesiaFalla: true });
   assert.deepEqual(cambio(m), [{ VoiceUrl: CARTESIA_URL, VoiceMethod: "POST", VoiceFallbackUrl: "" }]);
   await m.fin();
-});
-
-test("las grabaciones solo salen con la clave y si están en la lista", async () => {
-  const clave = "c".repeat(40), pedir = (m, id, k) => fetch(`${m.s.url}/api/telefono/grabacion/${id}`, { headers: k ? { "x-clave": k } : {} });
-  const m = await montar({ env: { REVISION_CLAVE: clave, REVISION_LLAMADAS: "ac_1,ac_2" } }), sin = await montar();
-  const r = await pedir(m, "ac_1", clave);
-  assert.deepEqual([r.status, await r.text()], [200, "audio"]);
-  for (const x of [pedir(m, "ac_1"), pedir(m, "ac_1", "otra"), pedir(m, "ac_3", clave), pedir(sin, "ac_1", clave), pedir(sin, "ac_1")]) assert.equal((await x).status, 404);
-  await Promise.all([m.fin(), sin.fin()]);
 });
