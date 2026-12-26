@@ -15,6 +15,7 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 async function montar(responder, extra) {
   const pedidos = [];
   const t = http.createServer((req, res) => {
+    if (req.method === "GET") { res.writeHead(extra?.rechazar ? 401 : 200); return res.end('{"message":"Authentication Error"}'); } // revisión al encender
     let b = ""; req.on("data", (d) => { b += d; }).on("end", () => {
       pedidos.push({ ruta: req.url, auth: req.headers.authorization, cambio: b });
       res.writeHead(responder(pedidos.length)); res.end("{}");
@@ -70,4 +71,17 @@ test("identificadores raros o credenciales faltantes no tumban la llamada", asyn
   await espera(100);
   assert.equal(m.pedidos.length, 0);
   await m.fin();
+});
+
+test("al encender dice si Twilio acepta las claves, sin mostrar su valor", async () => {
+  const sid = "a1".repeat(16);
+  const buena = await montar(() => 200, { TWILIO_ACCOUNT_SID: `AC${sid}`, TWILIO_API_KEY: `SK${sid}` });
+  const mala = await montar(() => 200, { TWILIO_ACCOUNT_SID: `SK${sid}`, TWILIO_API_KEY: "secreto-cruzado", rechazar: "si" });
+  await espera(300);
+  assert.match(buena.s.salida(), /Twilio aceptó las claves/);
+  assert.doesNotMatch(buena.s.salida(), /cruzadas/);
+  assert.match(mala.s.salida(), /TWILIO_ACCOUNT_SID tiene el SID de una API key \(SK\); TWILIO_API_KEY, otra cosa, de 15/);
+  assert.match(mala.s.salida(), /no aceptó las claves: 401 Authentication Error/);
+  assert.ok(![sid, "secreto-cruzado"].some((v) => (buena.s.salida() + mala.s.salida()).includes(v)));
+  await Promise.all([buena.fin(), mala.fin()]);
 });
