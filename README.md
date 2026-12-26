@@ -41,6 +41,8 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 | `src/hotel.js` | Abre la llamada de prueba del hotel con Cartesia |
 | `src/corte.js` | Corta a los 6 minutos las llamadas por teléfono |
 | `src/registro.js` | Guarda cada llamada al colgar y calcula el reporte del mes |
+| `src/acceso.js` | Revisa la clave del panel y frena a quien prueba muchas |
+| `src/exportar.js` | Botón **Descargar Excel**: citas y llamadas entre dos fechas (`src/excel.js` arma el archivo) |
 | `src/ejemplo.js` | Datos ficticios del panel de muestra (`/panel.html?ejemplo`) |
 | `src/hotel-solicitudes.js` | Solicitudes y recados del hotel, y su panel |
 | `src/db.js` | Elige dónde se guarda todo: PostgreSQL (`almacen-postgres.js`) o archivo de pruebas (`almacen-archivo.js`) |
@@ -73,6 +75,12 @@ Con la base puesta: `PANEL_CLAVE` es obligatoria, el simulador público se apaga
 En el panel, **Nueva cita** y **Cambiar** usan la misma agenda que la asistente: si las dos quieren la misma hora, solo se guarda la primera. Recepción puede usar cualquier hora; si está bloqueada, en la comida o fuera de horario, el panel pide confirmar. Encima de otra cita no deja nunca.
 
 **Bloquear horario** (tabla `cierres`) hace que la asistente no ofrezca ni acepte esas horas. No cancela las citas que ya estaban: las marca. El motivo solo se ve en el panel. Las citas de recepción no cuentan en el reporte del mes, que mide a la asistente.
+
+## Clave del panel y Excel
+
+`PANEL_CLAVE` puede ser una frase fácil de recordar, con espacios y acentos (por ejemplo, tres palabras y un número). Distingue mayúsculas. Tras 20 claves equivocadas distintas desde una misma conexión, esa conexión espera 15 minutos. Al cambiarla en Render, los paneles abiertos piden la nueva.
+
+**Descargar Excel** baja las citas (por la fecha de la cita, no por el día en que se agendó) y las llamadas, hasta un año por archivo. Pide la misma clave y cada descarga queda en Actividad. En `/panel.html?ejemplo` baja datos ficticios.
 
 ## Llamadas (agente de voz de ElevenLabs)
 

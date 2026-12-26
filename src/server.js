@@ -13,7 +13,9 @@ import { crearHotel } from "./hotel.js";
 import { crearCorte, revisarTwilio } from "./corte.js";
 import { mesValido, reporte, sospechosas } from "./registro.js";
 import { normalizarTelefono } from "./telefonos.js";
-import { estadoEjemplo, reporteEjemplo, sospechosasEjemplo } from "./ejemplo.js";
+import { pedirClave } from "./acceso.js";
+import { excel, rangoInvalido } from "./exportar.js";
+import { estadoEjemplo, excelEjemplo, reporteEjemplo, sospechosasEjemplo } from "./ejemplo.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -126,7 +128,7 @@ app.get("/api/simular/:sesion", async (req, res) => {
 
 // ---------- API del panel (protegida con clave) ----------
 const panel = express.Router();
-panel.use((req, res, next) => (CLAVE_PANEL && req.get("x-clave") === CLAVE_PANEL ? next() : res.status(401).json({ error: "Clave incorrecta" })));
+panel.use(pedirClave(CLAVE_PANEL));
 
 panel.get("/estado", async (_req, res) => {
   const hoy = agenda.ahoraLocal().fecha;
@@ -150,6 +152,14 @@ panel.get("/estado", async (_req, res) => {
 
 const conMes = (tarea) => async (req, res) => (mesValido(req.params.mes) ? res.json(await tarea(req.params.mes)) : res.status(400).json({ error: "Mes inválido" }));
 panel.get("/reporte/:mes", conMes(reporte));
+
+const conExcel = (tarea) => async (req, res) => {
+  const { desde, hasta } = req.query, error = rangoInvalido(desde, hasta);
+  if (error) return res.status(400).json({ error });
+  const archivo = await tarea(desde, hasta);
+  res.set("Cache-Control", "no-store").attachment(`citas-${desde}-a-${hasta}.xlsx`).send(archivo);
+};
+panel.get("/excel", conExcel(excel));
 
 // Bloquear siempre lo decide una persona: si la IA se equivoca, un paciente no se queda sin poder llamar.
 panel.get("/sospechosas", async (_req, res) => res.json(await sospechosas()));
@@ -232,6 +242,7 @@ app.use("/api/panel", panel);
 app.get("/api/ejemplo/estado", (_req, res) => res.json(estadoEjemplo()));
 app.get("/api/ejemplo/sospechosas", (_req, res) => res.json(sospechosasEjemplo()));
 app.get("/api/ejemplo/reporte/:mes", conMes(reporteEjemplo));
+app.get("/api/ejemplo/excel", conExcel(excelEjemplo));
 
 app.listen(PORT, () => {
   console.log(`\n✅ Asistente de ${agenda.clinica.nombre} escuchando en http://localhost:${PORT}`);

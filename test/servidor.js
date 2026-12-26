@@ -26,7 +26,7 @@ export async function encender({ dir = fs.mkdtempSync(path.join(os.tmpdir(), "ci
     return { status: r.status, json: await r.json().catch(() => null) };
   };
   return {
-    dir, pedir, salida: () => salida,
+    dir, pedir, url: `http://localhost:${p}`, salida: () => salida,
     llamada: async (ruta, cuerpo) => (await pedir(`/api/llamadas/${ruta}`, cuerpo, { "x-clave-llamadas": CLAVE })).json,
     panel: async () => (await pedir("/api/panel/estado", null, { "x-clave": "panel" })).json,
     // Apagón de golpe, como cuando el servidor se cae.
