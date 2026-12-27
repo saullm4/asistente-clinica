@@ -2,7 +2,7 @@
 // en México solo deja mandar códigos de verificación desde un número normal, y el SMS llega desde otro.
 import { normalizarTelefono } from "./telefonos.js";
 
-const CLAVE = (process.env.SMS_CLAVE || "").trim();
+const CLAVE = (process.env.SMS_CLAVE || process.env.API_SMS || "").trim();
 const URL_ENVIO = process.env.SMS_URL || "https://api.smsmasivos.com.mx/sms/send";
 const PRUEBA = process.env.SMS_PRUEBA === "si"; // el proveedor contesta igual, pero no manda ni cobra
 const MAXIMO = 160; // un SMS sin acentos; si se pasa, el proveedor lo rechaza

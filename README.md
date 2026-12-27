@@ -68,7 +68,7 @@ El WhatsApp usa `claude-haiku-5-5` con esfuerzo `low`. Para cambiarlo, pon otro 
 
 Quien agenda por teléfono casi nunca ha escrito por WhatsApp, y sin plantilla aprobada no se le puede escribir. A esos pacientes se les manda SMS con [SMS Masivos](https://www.smsmasivos.com.mx). También sale por SMS si WhatsApp rechaza el recordatorio.
 
-1. Crea la cuenta, compra saldo y pon la API key en Render como `SMS_CLAVE`. Con `SMS_PRUEBA=si` se ensaya sin mandar ni gastar.
+1. Crea la cuenta, compra saldo y pon la API key en Render como `SMS_CLAVE` (también se acepta `API_SMS`). Con `SMS_PRUEBA=si` se ensaya sin mandar ni gastar.
 2. En una cita del panel, presiona **Enviar recordatorio** con tu propio celular. La bitácora dice `(SMS)`.
 
 - **Confirmación:** sale al agendar o cambiar una cita por teléfono o en recepción.

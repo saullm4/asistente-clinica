@@ -15,7 +15,7 @@ async function montar(respuesta, extra) {
     });
   });
   await new Promise((r) => t.listen(0, r));
-  const s = await encender({ SMS_CLAVE: "clave-sms", SMS_URL: `http://localhost:${t.address().port}`, SMS_PRUEBA: "", TELEFONO_NUMERO: "", WA_PLANTILLA_RECORDATORIO: "", ...extra });
+  const s = await encender({ SMS_CLAVE: "clave-sms", API_SMS: "", SMS_URL: `http://localhost:${t.address().port}`, SMS_PRUEBA: "", TELEFONO_NUMERO: "", WA_PLANTILLA_RECORDATORIO: "", ...extra });
   let cita;
   for (let i = 3; i < 12 && !cita; i++) {
     const { horarios = [] } = await s.llamada("horarios", { servicio: "Limpieza dental", fecha: manana(i) });
