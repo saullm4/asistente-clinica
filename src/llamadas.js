@@ -5,7 +5,7 @@ import express from "express";
 import * as agenda from "./agenda.js";
 import * as db from "./db.js";
 import { digitosDictados, normalizarTelefono } from "./telefonos.js";
-import { puedeRecordarA } from "./recordatorios.js";
+import { confirmar, puedeRecordarA } from "./recordatorios.js";
 import { puedeMandarA } from "./sms.js";
 
 // ElevenLabs: aquí solo vive la huella (SHA-256) de su clave; la clave completa está guardada como secreto allá.
@@ -113,7 +113,8 @@ async function agendarCita(b) {
     telefono, nombre, servicio: limpio(b.servicio, 80), fecha: limpio(b.fecha, 10), hora: hora24(b.hora),
     notas, piezas, canal: "llamada", llamadaId: limpio(b.llamada_id, 80) || null, llamadaDesde: numeroDeOrigen(b) || null,
   });
-  return r.ok ? { ok: true, cita: paraVoz(r.cita), telefono_guardado: telefono.slice(-10), recordatorio_por_whatsapp: puedeRecordarA(telefono), recordatorio_por_sms: !puedeRecordarA(telefono) && puedeMandarA(telefono) } : r;
+  if (r.ok) confirmar(r.cita.folio); // sin esperar: el paciente sigue en la línea
+  return r.ok ? { ok: true, cita: paraVoz(r.cita), telefono_guardado: telefono.slice(-10), recordatorio_por_whatsapp: puedeRecordarA(telefono), confirmacion_por_sms: puedeMandarA(telefono) } : r;
 }
 
 async function buscarCitas(b) {
@@ -136,7 +137,12 @@ async function cancelarCita(b) {
   const suya = c?.estado === "cancelada" && (mismoNombre(limpio(b.nombre, 80), c.nombre) || (normalizarTelefono(b.quien_llama) && normalizarTelefono(b.quien_llama) === normalizarTelefono(c.telefono)));
   return suya ? { ok: true, ya_estaba_cancelada: true, cancelada: agenda.resumen(c) } : r;
 }
-const cambiarCita = conCita((c, b) => agenda.reagendar({ telefono: c.telefono, id: c.id, fecha: limpio(b.fecha, 10), hora: hora24(b.hora) }));
+const cambiarCita = conCita(async (c, b) => {
+  const r = await agenda.reagendar({ telefono: c.telefono, id: c.id, fecha: limpio(b.fecha, 10), hora: hora24(b.hora) });
+  if (!r.ok) return r;
+  confirmar(c.id);
+  return { ...r, confirmacion_por_sms: puedeMandarA(c.telefono) };
+});
 
 async function dejarRecado(b) {
   const telefono = normalizarTelefono(b.telefono) || numeroDeOrigen(b);

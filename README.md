@@ -71,7 +71,8 @@ Quien agenda por teléfono casi nunca ha escrito por WhatsApp, y sin plantilla a
 1. Crea la cuenta, compra saldo y pon la API key en Render como `SMS_CLAVE`. Con `SMS_PRUEBA=si` se ensaya sin mandar ni gastar.
 2. En una cita del panel, presiona **Enviar recordatorio** con tu propio celular. La bitácora dice `(SMS)`.
 
-- Cada recordatorio es un SMS. Con `RECORDATORIOS_MINUTOS=1440,120` son dos por cita; con `1440`, uno.
+- **Confirmación:** sale al agendar o cambiar una cita por teléfono o en recepción.
+- **Recordatorio:** 24 horas antes, con `RECORDATORIOS_MINUTOS=1440`. Si saldría menos de 3 horas después de la confirmación, no se manda. En total son hasta dos SMS por cita, más uno por cada cambio.
 - El texto no lleva enlaces ni el servicio, y da el teléfono de `TELEFONO_NUMERO` (o `telefono_humano`) para cambiar la cita.
 - "(SMS)" quiere decir que el proveedor lo aceptó; si llegó o no se ve en el panel de SMS Masivos.
 - El número de Twilio no sirve para esto: [en México](https://www.twilio.com/en-us/guidelines/mx/sms) solo permite códigos de verificación desde un número normal.

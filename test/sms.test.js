@@ -21,15 +21,18 @@ async function montar(respuesta, extra) {
     const { horarios = [] } = await s.llamada("horarios", { servicio: "Limpieza dental", fecha: manana(i) });
     if (horarios.length) cita = await s.llamada("agendar", { servicio: "Limpieza dental", fecha: manana(i), hora: horarios[0], nombre: "José Ñúñez", telefono: "55 1111 2222" });
   }
+  for (let i = 0; i < 100 && !/confirmacion|Confirmación/.test(JSON.stringify((await s.panel()).eventos)) && extra?.SMS_CLAVE !== ""; i++) await new Promise((r) => setTimeout(r, 30));
+  const confirmacion = pedidos.shift();
   const recordar = async () => (await s.pedir(`/api/panel/recordatorio/${cita.cita.folio}`, {}, { "x-clave": "panel" })).json;
-  return { s, pedidos, cita, recordar, fin: async () => { await s.apagar(); t.closeAllConnections(); t.close(); } };
+  return { s, confirmacion, pedidos, cita, recordar, fin: async () => { await s.apagar(); t.closeAllConnections(); t.close(); } };
 }
 
 const BIEN = [200, { success: true, code: "sms_11" }];
 
 test("manda un solo SMS claro, sin enlaces, sin acentos y sin decir el servicio", async () => {
   const m = await montar(BIEN);
-  assert.equal(m.cita.recordatorio_por_sms, true);
+  assert.equal(m.cita.confirmacion_por_sms, true);
+  assert.match(m.confirmacion.message, /^Clinica Dental Sonrisa Plena: Jose, su cita quedo para el \w+ \d+ de \w+ a las /);
   assert.deepEqual(await m.recordar(), { ok: true, via: "SMS" });
   assert.equal(m.pedidos.length, 1);
   const { clave, numbers, country_code, message, sandbox } = m.pedidos[0];
@@ -51,7 +54,7 @@ test("si se acaba el saldo, lo dice en la bitácora", async () => {
 
 test("el ensayo no manda nada ni promete el SMS", async () => {
   const m = await montar(BIEN, { SMS_PRUEBA: "si" });
-  assert.equal(m.cita.recordatorio_por_sms, false);
+  assert.equal(m.cita.confirmacion_por_sms, false);
   assert.match((await m.recordar()).via, /prueba/);
   assert.equal(m.pedidos[0].sandbox, 1);
   await m.fin();
@@ -59,7 +62,7 @@ test("el ensayo no manda nada ni promete el SMS", async () => {
 
 test("sin clave de SMS todo sigue como antes", async () => {
   const m = await montar(BIEN, { SMS_CLAVE: "" });
-  assert.equal(m.cita.recordatorio_por_sms, false);
+  assert.equal(m.cita.confirmacion_por_sms, false);
   assert.equal((await m.recordar()).via, "texto");
   assert.equal(m.pedidos.length, 0);
   await m.fin();
@@ -69,7 +72,34 @@ test("el SMS cabe en uno solo aun con nombre, fecha y clínica largos", async ()
   const { textoSMS } = await import("../src/recordatorios.js");
   const { clinica } = await import("../src/agenda.js");
   clinica.nombre = "Centro Odontológico Especializado San Francisco del Valle";
-  const t = textoSMS({ nombre: "Maximilianoalejandro Ruiz", fecha: "2099-09-30", hora: "12:30" });
+  const t = textoSMS({ nombre: "Maximilianoalejandro Ruiz", fecha: "2099-09-30", hora: "12:30" }, { confirmacion: true });
   assert.match(t, /miercoles 30 de septiembre a las 12:30 pm/);
   assert.ok(t.length <= 160, `${t.length}`);
+});
+
+test("repetir la petición no manda otra confirmación, y cambiar la cita sí", async () => {
+  const m = await montar(BIEN);
+  const { fecha, hora, folio } = m.cita.cita;
+  const datos = { servicio: "Limpieza dental", fecha, hora, nombre: "José Ñúñez", telefono: "55 1111 2222" };
+  assert.equal((await m.s.llamada("agendar", datos)).cita.folio, folio);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(m.pedidos.length, 0);
+  const { horarios } = await m.s.llamada("horarios", { servicio: "Limpieza dental", fecha });
+  assert.equal((await m.s.llamada("cambiar", { ...datos, folio, hora: horarios.at(-1) })).confirmacion_por_sms, true);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(m.pedidos.length, 1);
+  assert.match(m.pedidos[0].message, /quedo para/);
+  await m.fin();
+});
+
+test("una cita para muy pronto recibe la confirmación y no otro recordatorio igual", async () => {
+  const m = await montar(BIEN);
+  const enMinutos = (min) => { const d = new Date(Date.now() + min * 60000); const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Mexico_City", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value])); return { fecha: `${p.year}-${p.month}-${p.day}`, hora: `${p.hour}:${p.minute}` }; };
+  const r = await m.s.pedir("/api/panel/cita", { nombre: "Ana Ruiz", telefono: "5533334444", servicio: "Consulta de valoración", ...enMinutos(25 * 60), confirmado: true }, { "x-clave": "panel" });
+  assert.equal(r.json.ok, true, JSON.stringify(r.json));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(m.pedidos.length, 1);
+  const c = (await m.s.panel()).citas.find((x) => x.nombre === "Ana Ruiz");
+  assert.equal(c.recordatorios[1440], "omitido");
+  await m.fin();
 });
