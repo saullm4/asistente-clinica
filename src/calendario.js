@@ -5,6 +5,7 @@
 // La agenda manda: si Google falla se sigue agendando, y lo pendiente se vuelve a intentar.
 import * as google from "./google.js";
 import * as db from "./db.js";
+import { puedeMandarA } from "./sms.js";
 
 const CADA_MS = Number(process.env.GOOGLE_CADA_MS) || 60 * 1000; // leer Google no despierta la base
 const CONCILIAR_MS = 30 * 60 * 1000;
@@ -15,7 +16,7 @@ const folioDe = (id) => /^cita(\d{6})$/.exec(id)?.[1];
 const ms = (x) => Date.parse(x?.dateTime ?? "");
 const finDe = (c) => Date.parse(c.inicioUTC) + c.duracion * 60000;
 
-let agenda = null; // se recibe al iniciar: agenda.js también usa este archivo
+let agenda = null, pacientes = null; // se reciben al iniciar: agenda.js también usa este archivo
 let copia = null; // última lectura buena: { desde, hasta, eventos, leida }
 let problema = google.falta, conectado = false;
 
@@ -86,7 +87,7 @@ const evento = (c) => ({
   id: `cita${c.id}`, status: "confirmed", summary: `${c.nombre} · ${c.servicio}`, ...horario(c), ...sinc(c),
   description: [
     c.telefono.startsWith("sim-") ? "" : `Celular: +${c.telefono}`, `Folio: ${c.id}`, c.notas, "",
-    `Si mueves este evento, la cita cambia de hora. Si lo borras, se cancela. ${agenda.clinica.asistente} no le avisa al paciente: llámale.`,
+    `Si mueves este evento, la cita cambia de hora. Si lo borras, se cancela. ${puedeMandarA(c.telefono) ? "Al paciente le llega un SMS." : `${agenda.clinica.asistente} no le avisa al paciente: llámale.`}`,
   ].filter((x, i) => x || i === 3).join("\n"),
 });
 
@@ -102,7 +103,7 @@ async function igualar(c, e) {
     }
   }
   if (borrado) {
-    if (vigente) await agenda.cancelar({ telefono: c.telefono, id: c.id, desdeGoogle: true });
+    if (vigente && (await agenda.cancelar({ telefono: c.telefono, id: c.id, desdeGoogle: true })).ok) pacientes?.avisarCancelacion(c.id);
     return;
   }
   const enGoogle = ms(e.start), enAgenda = Date.parse(c.inicioUTC), mandada = Date.parse(e.extendedProperties?.private?.sinc ?? "");
@@ -110,7 +111,10 @@ async function igualar(c, e) {
   if (mandada === enAgenda) { // lo movieron en Google
     const local = Number.isNaN(enGoogle) ? null : agenda.enLocal(new Date(enGoogle));
     const r = local ? await agenda.reagendar({ telefono: c.telefono, id: c.id, ...local, recepcion: { confirmado: true }, desdeGoogle: true }) : { error: "La cita necesita una hora." };
-    if (r.ok) return google.cambiarEvento(id, sinc({ ...c, inicioUTC: new Date(enGoogle).toISOString() }));
+    if (r.ok) {
+      pacientes?.confirmar(c.id);
+      return google.cambiarEvento(id, sinc({ ...c, inicioUTC: new Date(enGoogle).toISOString() }));
+    }
     await db.registrarEvento("error", `No se pudo mover en Google Calendar la cita de ${c.nombre} y regresó a su hora. ${r.error}`);
   }
   return google.cambiarEvento(id, { ...reponer(c), ...sinc(c) });
@@ -181,8 +185,9 @@ async function conciliar() {
   });
 }
 
-export function iniciar(laAgenda) {
+export function iniciar(laAgenda, avisos) {
   agenda = laAgenda;
+  pacientes = avisos;
   if (!google.activado) return;
   if (google.falta) return console.error(`[google] ${google.falta}`);
   enCola(conciliar);

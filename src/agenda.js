@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as db from "./db.js";
 import * as calendario from "./calendario.js";
+import { puedeMandarA } from "./sms.js";
 import { normalizarTelefono, variantes } from "./telefonos.js";
 
 export const clinica = JSON.parse(
@@ -214,14 +215,14 @@ async function citaPropia(telefono, id) {
   return mismo && c.estado === "confirmada" ? c : null;
 }
 
-const DESDE_GOOGLE = " · desde Google Calendar, falta avisarle al paciente";
+const desdeCalendar = (telefono) => ` · desde Google Calendar${puedeMandarA(telefono) ? "" : ", falta avisarle al paciente"}`;
 
 export async function cancelar({ telefono, id, desdeGoogle = false }) {
   const c = await citaPropia(telefono, id);
   const cancelada = c && (await db.cancelarCita(c.id));
   if (!cancelada) return SIN_CITA;
   if (!desdeGoogle) calendario.avisar(cancelada);
-  await db.registrarEvento("cita_cancelada", `${c.nombre} · ${c.servicio} · ${fechaBonita(c.fecha)} ${horaBonita(c.hora)}${desdeGoogle ? DESDE_GOOGLE : ""}`);
+  await db.registrarEvento("cita_cancelada", `${c.nombre} · ${c.servicio} · ${fechaBonita(c.fecha)} ${horaBonita(c.hora)}${desdeGoogle ? desdeCalendar(c.telefono) : ""}`);
   return { ok: true, cancelada: resumen(c) };
 }
 
@@ -233,7 +234,7 @@ export async function reagendar({ telefono, id, fecha, hora, recepcion = null, d
   const nueva = await db.moverCita(c.id, { fecha, hora, inicioUTC: aUTC(fecha, hora).toISOString() }, { sobreCierre: Boolean(recepcion?.confirmado) });
   if (!nueva) return ocupado(fecha, hora, c.servicio, { ignorarCitaId: c.id });
   if (!desdeGoogle) calendario.avisar(nueva);
-  await db.registrarEvento("cita_reagendada", `${c.nombre} · de ${fechaBonita(c.fecha)} ${horaBonita(c.hora)} a ${fechaBonita(fecha)} ${horaBonita(hora)}${desdeGoogle ? DESDE_GOOGLE : ""}`);
+  await db.registrarEvento("cita_reagendada", `${c.nombre} · de ${fechaBonita(c.fecha)} ${horaBonita(c.hora)} a ${fechaBonita(fecha)} ${horaBonita(hora)}${desdeGoogle ? desdeCalendar(c.telefono) : ""}`);
   return { ok: true, cita: resumen(nueva) };
 }
 

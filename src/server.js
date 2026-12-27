@@ -219,7 +219,9 @@ panel.post("/cierre/:id/quitar", async (req, res) => res.json(await agenda.desbl
 panel.post("/cita/:id/cancelar", async (req, res) => {
   const cita = await db.buscarCita(req.params.id);
   if (!cita) return res.status(404).json({ error: "No existe" });
-  res.json(await agenda.cancelar({ telefono: cita.telefono, id: cita.id }));
+  const r = await agenda.cancelar({ telefono: cita.telefono, id: cita.id });
+  if (r.ok) recordatorios.avisarCancelacion(cita.id);
+  res.json(r);
 });
 
 panel.post("/conversacion/:tel/pausa", async (req, res) => {
@@ -263,7 +265,7 @@ const servidor = app.listen(PORT, () => {
   if (!process.env.ANTHROPIC_API_KEY) console.warn("⚠️  Falta ANTHROPIC_API_KEY en .env");
   recordatorios.iniciar();
   despierto.iniciar();
-  calendario.iniciar(agenda);
+  calendario.iniciar(agenda, recordatorios);
   revisarTwilio();
   acomodarNumero();
 });
