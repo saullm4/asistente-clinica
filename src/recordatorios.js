@@ -105,8 +105,8 @@ export async function confirmar(folio) {
   } catch (e) { console.error("[confirmación]", e.message); }
 }
 
-// Cuando la clínica cancela (en el panel o en Google Calendar) el paciente no se entera por otro lado.
-// Si cancela él mismo, Sofía o el chat ya se lo confirmaron.
+// Al cancelar por teléfono, en el panel o en Google Calendar, el paciente recibe un comprobante por SMS.
+// Quien cancela por WhatsApp ya lo tiene en su chat.
 export async function avisarCancelacion(folio) {
   if (!sms.configurado) return;
   try {

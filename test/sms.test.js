@@ -117,7 +117,7 @@ async function esperar(cumple, que) {
   assert.fail(`no pasó: ${que}`);
 }
 
-test("si la clínica cancela en el panel se le avisa al paciente; si cancela él por teléfono, no", async () => {
+test("al cancelar en el panel o por teléfono le llega un solo SMS", async () => {
   const m = await montar(BIEN);
   const { fecha, folio } = m.cita.cita;
   assert.equal((await m.s.pedir(`/api/panel/cita/${folio}/cancelar`, {}, { "x-clave": "panel" })).json.ok, true);
@@ -129,8 +129,10 @@ test("si la clínica cancela en el panel se le avisa al paciente; si cancela él
   const otra = await m.s.llamada("agendar", { ...datos, servicio: "Limpieza dental", fecha, hora: horarios[0] });
   await esperar(() => m.pedidos.length === 2, "confirmar la otra");
   assert.equal((await m.s.llamada("cancelar", { ...datos, folio: otra.cita.folio })).ok, true);
+  await m.s.llamada("cancelar", { ...datos, folio: otra.cita.folio }); // la misma petición otra vez
   await new Promise((r) => setTimeout(r, 400));
-  assert.equal(m.pedidos.length, 2);
+  assert.equal(m.pedidos.length, 3);
+  assert.match(m.pedidos[2].message, /Luis, cancelamos su cita del/);
   await m.fin();
 });
 

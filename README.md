@@ -72,7 +72,7 @@ Quien agenda por teléfono casi nunca ha escrito por WhatsApp, y sin plantilla a
 2. En una cita del panel, presiona **Enviar recordatorio** con tu propio celular. La bitácora dice `(SMS)`.
 
 - **Confirmación:** sale al agendar o cambiar una cita por teléfono o en recepción, y al moverla en Google Calendar.
-- **Cancelación:** sale solo si cancela la clínica, en el panel o en Google Calendar. Si cancela el paciente, ya se le confirmó en la llamada o en el chat.
+- **Cancelación:** sale al cancelar por teléfono, en el panel o en Google Calendar. Quien cancela por WhatsApp ya lo tiene en su chat.
 - **Recordatorio:** 24 horas antes, con `RECORDATORIOS_MINUTOS=1440`. Si saldría menos de 3 horas después de la confirmación, no se manda. En total son hasta dos SMS por cita, más uno por cada cambio.
 - El texto no lleva enlaces ni el servicio, y da el teléfono de `TELEFONO_NUMERO` (o `telefono_humano`) para cambiar la cita.
 - "(SMS)" quiere decir que el proveedor lo aceptó; si llegó o no se ve en el panel de SMS Masivos.
