@@ -9,7 +9,7 @@ const COLA = 60; // trozos (1.2 s) en que todavía puede llegar su eco
 const SALUDO = 150; // trozos del saludo, que no se interrumpe: sirven para medir el eco de ese teléfono
 const ACOMODO = 75; // al inicio el teléfono todavía no ajusta su propio eco: eso no se mide
 const VENTANA = 10, BASTAN = 5; // trozos fuertes, de los últimos, para abrir
-const PREVIO = 12; // trozos que se recuperan al abrir, para no perder la primera sílaba
+const PREVIO = 20; // trozos que se recuperan al abrir, para no perder el principio de la palabra ("cancélala" llegaba como "dársela")
 const CALLADO = 40; // trozos sin voz fuerte para volver a cerrar
 const VOZ = 45; // dB: menos que esto no es voz
 const SEGUIDAS = 400; // trozos (8 s): si se abre dos veces en ese tiempo, quizá es eco, y se pone más exigente
