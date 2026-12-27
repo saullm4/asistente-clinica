@@ -2,7 +2,8 @@
 import * as db from "./db.js";
 import * as agenda from "./agenda.js";
 import * as wa from "./whatsapp.js";
-import { variantes } from "./telefonos.js";
+import * as sms from "./sms.js";
+import { normalizarTelefono, variantes } from "./telefonos.js";
 
 // Minutos antes de la cita en que se manda cada recordatorio. Por defecto 24 h y 2 h.
 const AVISOS = (process.env.RECORDATORIOS_MINUTOS || "1440,120").split(",").map((n) => Number(n.trim())).filter(Boolean);
@@ -20,6 +21,18 @@ function textoRecordatorio(cita, minutos) {
   return `${nombre}, tu cita de *${cita.servicio}* es hoy a las *${agenda.horaBonita(cita.hora)}*. Te esperamos en ${c.direccion}.\n${c.mapa}`;
 }
 
+// El paciente no conoce el número del que llega: el texto dice qué clínica es, no lleva enlaces ni pide datos,
+// y da un teléfono al que se puede llamar. Tampoco dice el servicio, porque cualquiera lo lee en la pantalla bloqueada.
+const TELEFONO_CITAS = normalizarTelefono(process.env.TELEFONO_NUMERO).slice(-10).replace(/^(\d{2})(\d{4})(\d{4})$/, "$1 $2 $3") || agenda.clinica.telefono_humano;
+export function textoSMS(cita, { confirmacion = false } = {}) {
+  // La ñ se pierde en el SMS y "manana" se ve mal: se dice la fecha.
+  const hoy = agenda.ahoraLocal().fecha;
+  const dia = cita.fecha === hoy ? "hoy" : `el ${agenda.fechaBonita(cita.fecha)}`;
+  const hora = agenda.horaBonita(cita.hora).replace("a. m.", "am").replace("p. m.", "pm");
+  const nombre = sms.sinAcentos(cita.nombre).split(" ")[0].slice(0, 15);
+  return sms.sinAcentos(`${agenda.clinica.nombre.slice(0, 32).trim()}: ${nombre}, ${confirmacion ? "agendamos su cita para" : "su cita es"} ${dia} a las ${hora}. Para cambiarla llame al ${TELEFONO_CITAS}.`);
+}
+
 // WhatsApp solo deja escribir libremente a quien escribió en las últimas 24 h; a los demás, con plantilla aprobada.
 // Quien agendó por llamada casi nunca ha escrito, así que sin plantilla no hay forma de recordarle.
 export const puedeRecordarA = (telefono) => !telefono.startsWith("sim-") && wa.configurado && Boolean(PLANTILLA);
@@ -34,20 +47,28 @@ export async function enviarRecordatorio(cita, minutos, { forzar = false } = {})
   const texto = textoRecordatorio(cita, minutos);
   const conv = await ultimoMensaje(cita.telefono);
   const dentroDeVentana = conv && Date.now() - new Date(conv.ultimoMensajePaciente).getTime() < VENTANA_MS;
-  let via = "texto";
+  let via;
+  const porWhatsApp = async () => {
+    if (!wa.configurado && sms.configurado) return null;
+    if (dentroDeVentana) { await wa.enviarTexto(cita.telefono, texto); return "texto"; }
+    if (!PLANTILLA) return null;
+    await wa.enviarPlantilla(cita.telefono, PLANTILLA, IDIOMA, [cita.nombre.split(" ")[0], cita.servicio, `${agenda.fechaBonita(cita.fecha)} a las ${agenda.horaBonita(cita.hora)}`]);
+    return "plantilla";
+  };
   try {
     if (cita.telefono.startsWith("sim-")) {
       via = "simulador";
-    } else if (dentroDeVentana || (forzar && !PLANTILLA)) {
+    } else if (sms.configurado) {
+      // Primero WhatsApp si se puede (cuesta menos y se puede contestar); si no se puede o Meta lo rechaza, SMS.
+      via = await porWhatsApp().catch((e) => { console.error(`[recordatorios] WhatsApp falló, va por SMS: ${e.message}`); return null; });
+      if (!via) via = (await sms.enviar(cita.telefono, textoSMS(cita))).prueba ? "SMS de prueba, no se mandó" : "SMS";
+    } else if (!(via = await porWhatsApp())) {
+      if (!forzar) throw new Error(`no se puede mandar por WhatsApp porque no ha escrito en 24 h y falta la plantilla aprobada. Conviene llamarle al ${cita.telefono}`);
       await wa.enviarTexto(cita.telefono, texto);
-    } else if (PLANTILLA) {
-      via = "plantilla";
-      await wa.enviarPlantilla(cita.telefono, PLANTILLA, IDIOMA, [cita.nombre.split(" ")[0], cita.servicio, `${agenda.fechaBonita(cita.fecha)} a las ${agenda.horaBonita(cita.hora)}`]);
-    } else {
-      throw new Error(`no se puede mandar por WhatsApp porque no ha escrito en 24 h y falta la plantilla aprobada. Conviene llamarle al ${cita.telefono}`);
+      via = "texto";
     }
     await db.marcarRecordatorio(cita.id, minutos, new Date().toISOString());
-    await db.agregarMensaje(conv?.telefono ?? cita.telefono, "assistant", texto);
+    if (!via.startsWith("SMS")) await db.agregarMensaje(conv?.telefono ?? cita.telefono, "assistant", texto);
     await db.registrarEvento("recordatorio", `${cita.nombre} · ${agenda.fechaBonita(cita.fecha)} ${agenda.horaBonita(cita.hora)} (${via})`);
     return { ok: true, via };
   } catch (e) {
@@ -55,6 +76,31 @@ export async function enviarRecordatorio(cita, minutos, { forzar = false } = {})
     await db.registrarEvento("error", `Recordatorio a ${cita.nombre}: ${e.message}`);
     return { ok: false, error: e.message };
   }
+}
+
+// Al agendar o cambiar una cita por teléfono o en recepción, el paciente recibe los datos por SMS.
+// Quien agenda por WhatsApp ya los tiene en su chat.
+const MUY_JUNTOS_MS = 3 * 60 * 60 * 1000;
+export async function confirmar(folio) {
+  if (!sms.configurado) return;
+  try {
+    const cita = await db.buscarCita(folio);
+    // Se aparta antes de enviar: si la misma petición llega dos veces, sale un solo SMS. Al cambiar la cita se vuelve a permitir.
+    if (!cita || !(await db.apartarRecordatorio(cita.id, "confirmacion"))) return;
+    const cuando = `${cita.nombre} · ${agenda.fechaBonita(cita.fecha)} ${agenda.horaBonita(cita.hora)}`;
+    try {
+      const { prueba } = await sms.enviar(cita.telefono, textoSMS(cita, { confirmacion: true }));
+      await db.marcarRecordatorio(cita.id, "confirmacion", new Date().toISOString());
+      await db.registrarEvento("confirmacion", `${cuando} (${prueba ? "SMS de prueba, no se mandó" : "SMS"})`);
+    } catch (e) {
+      await db.marcarRecordatorio(cita.id, "confirmacion", "fallido");
+      await db.registrarEvento("error", `Confirmación a ${cita.nombre}: ${e.message}`);
+      return; // el recordatorio sí se intenta después
+    }
+    // Un recordatorio que saldría enseguida diría lo mismo y costaría otro SMS.
+    const faltan = new Date(cita.inicioUTC).getTime() - Date.now();
+    for (const m of AVISOS) if (faltan <= m * 60000 + MUY_JUNTOS_MS) await db.marcarRecordatorio(cita.id, m, "omitido");
+  } catch (e) { console.error("[confirmación]", e.message); }
 }
 
 export async function revisar() {

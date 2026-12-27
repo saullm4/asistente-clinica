@@ -231,7 +231,7 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
     const activas = d.citas.filter((c) => c.estado === "confirmada");
     const futuras = activas.filter((c) => new Date(c.inicioUTC) > new Date());
     const deHoy = activas.filter((c) => c.fecha === d.hoy);
-    const recs = d.citas.reduce((n, c) => n + Object.values(c.recordatorios || {}).filter((v) => /^\d{4}-/.test(v)).length, 0);
+    const recs = d.citas.reduce((n, c) => n + Object.entries(c.recordatorios || {}).filter(([k, v]) => k !== "confirmacion" && /^\d{4}-/.test(v)).length, 0);
     const kp = [["Citas hoy", deHoy.length, 1], ["Próximas citas", futuras.length], ["Conversaciones", d.conversaciones.length], ["Recordatorios enviados", recs]];
     if (delMes) kp.push(["Minutos usados este mes", delMes.minutos.toLocaleString("es-MX"), 0, `${medidor(delMes)}<small>${avisoMinutos(delMes)}</small>`]);
     $("kpis").innerHTML = kp.map(([l, v, hi, extra = ""]) => `<div class="kpi ${hi ? "hi" : ""}"><b>${v}</b>${l}${extra}</div>`).join("");

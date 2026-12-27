@@ -195,16 +195,20 @@ panel.post("/cita", async (req, res) => {
   const b = req.body || {}, nombre = texto(b.nombre, 80), telefono = normalizarTelefono(b.telefono);
   if (nombre.length < 2) return res.json({ error: "Falta el nombre del paciente." });
   if (!/^52\d{10}$/.test(telefono)) return res.json({ error: "El celular debe tener 10 dígitos." });
-  res.json(await agenda.agendar({
+  const r = await agenda.agendar({
     nombre, telefono, servicio: texto(b.servicio, 80), fecha: texto(b.fecha, 10), hora: texto(b.hora, 5),
     canal: "recepcion", recepcion: { confirmado: b.confirmado === true },
-  }));
+  });
+  if (r.ok) recordatorios.confirmar(r.cita.folio);
+  res.json(r);
 });
 panel.post("/cita/:id/cambiar", async (req, res) => {
   const cita = await db.buscarCita(req.params.id);
   if (!cita) return res.status(404).json({ error: "No existe" });
   const b = req.body || {};
-  res.json(await agenda.reagendar({ telefono: cita.telefono, id: cita.id, fecha: texto(b.fecha, 10), hora: texto(b.hora, 5), recepcion: { confirmado: b.confirmado === true } }));
+  const r = await agenda.reagendar({ telefono: cita.telefono, id: cita.id, fecha: texto(b.fecha, 10), hora: texto(b.hora, 5), recepcion: { confirmado: b.confirmado === true } });
+  if (r.ok) recordatorios.confirmar(cita.id);
+  res.json(r);
 });
 panel.post("/cierre", async (req, res) => {
   const { desde, hasta, motivo } = req.body || {};
