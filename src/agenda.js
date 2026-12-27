@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as db from "./db.js";
+import * as calendario from "./calendario.js";
 import { normalizarTelefono, variantes } from "./telefonos.js";
 
 export const clinica = JSON.parse(
@@ -99,16 +100,17 @@ function ocupa(cita) {
   return [ini, ini + cita.duracion];
 }
 
-// Lo que recepción bloqueó de ese día, en minutos desde la medianoche.
-async function bloqueosDe(fecha) {
-  const cierres = await db.cierresEntre(aUTC(fecha, "00:00").toISOString(), aUTC(sumarDias(fecha, 1), "00:00").toISOString());
-  return cierres.map((x) => {
+// Lo que recepción bloqueó ese día y lo que el doctor tiene en Google Calendar, en minutos desde la medianoche.
+async function bloqueosDe(fecha, { fresco, ignorarCitaId } = {}) {
+  const dia = [aUTC(fecha, "00:00").toISOString(), aUTC(sumarDias(fecha, 1), "00:00").toISOString()];
+  const [cierres, enGoogle] = await Promise.all([db.cierresEntre(...dia), calendario.ocupadosEntre(...dia, { fresco })]);
+  return [...cierres, ...enGoogle.filter((x) => !x.folio || x.folio !== ignorarCitaId)].map((x) => {
     const a = partes(new Date(x.inicio)), b = partes(new Date(x.fin));
     return { ...x, tramo: [a.fecha < fecha ? 0 : aMin(a.hora), b.fecha > fecha ? 1440 : aMin(b.hora)] };
   });
 }
 
-export async function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId, recepcion = false } = {}) {
+export async function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId, recepcion = false, fresco = false } = {}) {
   if (!esFecha(fecha)) return { error: "Fecha inválida. Usa el formato AAAA-MM-DD." };
   const servicio = buscarServicio(servicioNombre) || clinica.servicios[0];
   const hoy = ahoraLocal();
@@ -122,7 +124,7 @@ export async function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId
   const paso = clinica.intervalo_minutos || 30;
   const [abre, cierra] = rango.map(aMin);
   const comida = clinica.comida ? clinica.comida.map(aMin) : null;
-  const [citas, bloqueos] = await Promise.all([db.citasDeFecha(fecha), bloqueosDe(fecha)]);
+  const [citas, bloqueos] = await Promise.all([db.citasDeFecha(fecha), bloqueosDe(fecha, { fresco, ignorarCitaId })]);
   const ocupadas = [...citas.filter((c) => c.id !== ignorarCitaId).map(ocupa), ...bloqueos.map((x) => x.tramo)];
   const minimo = fecha === hoy.fecha ? aMin(hoy.hora) + (recepcion ? 0 : 60) : -1; // hoy: al menos 1 h de anticipación, salvo en recepción
 
@@ -159,7 +161,7 @@ const ocupado = async (fecha, hora, servicio, opciones) => {
 // Recepción puede poner cualquier hora (con aviso si está bloqueada o fuera de horario), menos encima de otra cita.
 async function impedimento(fecha, hora, servicio, { recepcion = null, ignorarCitaId } = {}) {
   if (!recepcion) {
-    const disp = await horariosDisponibles(fecha, servicio.nombre, { ignorarCitaId });
+    const disp = await horariosDisponibles(fecha, servicio.nombre, { ignorarCitaId, fresco: true });
     if (disp.error) return disp;
     return disp.horarios.includes(hora) ? null : ocupado(fecha, hora, servicio.nombre, { ignorarCitaId });
   }
@@ -170,12 +172,12 @@ async function impedimento(fecha, hora, servicio, { recepcion = null, ignorarCit
   if (fecha > sumarDias(hoy, 366)) return { error: "Esa fecha está a más de un año. Revisa el año." };
   const ini = aMin(hora), fin = ini + servicio.duracion;
   if (fin > 1440) return { error: "La cita terminaría después de la medianoche." };
-  const [citas, bloqueos] = await Promise.all([db.citasDeFecha(fecha), bloqueosDe(fecha)]);
+  const [citas, bloqueos] = await Promise.all([db.citasDeFecha(fecha), bloqueosDe(fecha, { fresco: true, ignorarCitaId })]);
   const otra = citas.find((c) => c.id !== ignorarCitaId && ini < ocupa(c)[1] && fin > ocupa(c)[0]);
   if (otra) return { error: `No se guardó: choca con la cita de ${otra.nombre} (${horaBonita(otra.hora)} a ${horaBonita(aHora(ocupa(otra)[1]))}). Elige otra hora.` };
   if (recepcion.confirmado) return null;
   const bloqueo = bloqueos.find((x) => ini < x.tramo[1] && fin > x.tramo[0]);
-  if (bloqueo) return { aviso: `Ese horario está bloqueado${bloqueo.motivo ? ` (${bloqueo.motivo})` : ""}.` };
+  if (bloqueo) return { aviso: `Ese horario está ${bloqueo.google ? "ocupado en Google Calendar" : "bloqueado"}${bloqueo.motivo ? ` (${bloqueo.motivo})` : ""}.` };
   const rango = (clinica.dias_cerrados || []).includes(fecha) ? null : clinica.horario[DIAS[diaSemana(fecha)]];
   if (!rango) return { aviso: "La clínica no abre ese día." };
   if (ini < aMin(rango[0]) || fin > aMin(rango[1])) return { aviso: "Queda fuera del horario de la clínica." };
@@ -200,6 +202,7 @@ export async function agendar({ telefono, nombre, servicio, fecha, hora, notas, 
     inicioUTC: aUTC(fecha, hora).toISOString(), creada: new Date().toISOString(), recordatorios: {},
   }, { sobreCierre: Boolean(recepcion?.confirmado) });
   if (!cita) return ocupado(fecha, hora, s.nombre); // alguien la ganó hace un instante
+  calendario.avisar(cita);
   await db.registrarEvento("cita_agendada", `${cita.nombre} · ${cita.servicio} · ${fechaBonita(fecha)} ${horaBonita(hora)}${recepcion ? " · anotada en recepción" : ""}`);
   return { ok: true, cita: resumen(cita) };
 }
@@ -211,21 +214,26 @@ async function citaPropia(telefono, id) {
   return mismo && c.estado === "confirmada" ? c : null;
 }
 
-export async function cancelar({ telefono, id }) {
+const DESDE_GOOGLE = " · desde Google Calendar, falta avisarle al paciente";
+
+export async function cancelar({ telefono, id, desdeGoogle = false }) {
   const c = await citaPropia(telefono, id);
-  if (!c || !(await db.cancelarCita(c.id))) return SIN_CITA;
-  await db.registrarEvento("cita_cancelada", `${c.nombre} · ${c.servicio} · ${fechaBonita(c.fecha)} ${horaBonita(c.hora)}`);
+  const cancelada = c && (await db.cancelarCita(c.id));
+  if (!cancelada) return SIN_CITA;
+  if (!desdeGoogle) calendario.avisar(cancelada);
+  await db.registrarEvento("cita_cancelada", `${c.nombre} · ${c.servicio} · ${fechaBonita(c.fecha)} ${horaBonita(c.hora)}${desdeGoogle ? DESDE_GOOGLE : ""}`);
   return { ok: true, cancelada: resumen(c) };
 }
 
-export async function reagendar({ telefono, id, fecha, hora, recepcion = null }) {
+export async function reagendar({ telefono, id, fecha, hora, recepcion = null, desdeGoogle = false }) {
   const c = await citaPropia(telefono, id);
   if (!c) return SIN_CITA;
   const no = await impedimento(fecha, hora, { nombre: c.servicio, duracion: c.duracion }, { recepcion, ignorarCitaId: c.id });
   if (no) return no;
   const nueva = await db.moverCita(c.id, { fecha, hora, inicioUTC: aUTC(fecha, hora).toISOString() }, { sobreCierre: Boolean(recepcion?.confirmado) });
   if (!nueva) return ocupado(fecha, hora, c.servicio, { ignorarCitaId: c.id });
-  await db.registrarEvento("cita_reagendada", `${c.nombre} · de ${fechaBonita(c.fecha)} ${horaBonita(c.hora)} a ${fechaBonita(fecha)} ${horaBonita(hora)}`);
+  if (!desdeGoogle) calendario.avisar(nueva);
+  await db.registrarEvento("cita_reagendada", `${c.nombre} · de ${fechaBonita(c.fecha)} ${horaBonita(c.hora)} a ${fechaBonita(fecha)} ${horaBonita(hora)}${desdeGoogle ? DESDE_GOOGLE : ""}`);
   return { ok: true, cita: resumen(nueva) };
 }
 

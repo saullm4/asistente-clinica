@@ -58,3 +58,8 @@ services:
         sync: false
       - key: TELEFONO_PUENTE
         sync: false
+      # Google Calendar: contenido del .json de la cuenta de servicio y el ID del calendario (ver README, "Google Calendar").
+      - key: GOOGLE_CLAVE
+        sync: false
+      - key: GOOGLE_CALENDARIO_ID
+        sync: false

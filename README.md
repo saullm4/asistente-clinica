@@ -35,6 +35,7 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 | `src/server.js` | Servidor web: webhook de WhatsApp, simulador y API del panel |
 | `src/ia.js` | Instrucciones y herramientas de la IA (Claude) |
 | `src/agenda.js` | Horarios disponibles, agendar, cancelar, reagendar |
+| `src/calendario.js` | Mantiene iguales la agenda y Google Calendar (`src/google.js` habla con Google) |
 | `src/recordatorios.js` | Revisa cada minuto y manda recordatorios |
 | `src/whatsapp.js` | Envío de mensajes por WhatsApp Cloud API |
 | `src/llamadas.js` | Lo que la asistente de voz puede hacer con la agenda durante una llamada |
@@ -77,6 +78,23 @@ Con la base puesta: `PANEL_CLAVE` es obligatoria, el simulador público se apaga
 En el panel, **Nueva cita** y **Cambiar** usan la misma agenda que la asistente: si las dos quieren la misma hora, solo se guarda la primera. Recepción puede usar cualquier hora; si está bloqueada, en la comida o fuera de horario, el panel pide confirmar. Encima de otra cita no deja nunca.
 
 **Bloquear horario** (tabla `cierres`) hace que la asistente no ofrezca ni acepte esas horas. No cancela las citas que ya estaban: las marca. El motivo solo se ve en el panel. Las citas de recepción no cuentan en el reporte del mes, que mide a la asistente.
+
+## Google Calendar
+
+Con `GOOGLE_CLAVE` y `GOOGLE_CALENDARIO_ID`, la agenda y el calendario de la clínica se mantienen iguales:
+
+- **De la agenda a Google:** cada cita (llamada, WhatsApp o recepción) aparece como evento, y se mueve o se borra con ella.
+- **De Google a la agenda:** lo que el doctor anote cuenta como ocupado y no se ofrece. Si mueve o borra el evento de una cita, la cita cambia o se cancela y queda en Actividad; **al paciente no se le avisa solo**. Si la mueve encima de otra cita o a una fecha pasada, regresa a su hora.
+- Google se lee cada minuto y otra vez justo antes de guardar una cita. Si no responde, se sigue agendando con lo último leído y lo pendiente se manda después; el panel lo avisa.
+- Los eventos marcados como **Disponible** no bloquean. Google pone así los de todo el día: para unas vacaciones hay que cambiarlos a **Ocupado** (o **No disponible**).
+- Los bloqueos hechos en el panel no se copian a Google. El nombre, el celular y el servicio del paciente sí: comparte ese calendario solo con quien deba verlos.
+
+Para conectarlo:
+
+1. En https://console.cloud.google.com crea un proyecto y activa **Google Calendar API**.
+2. En **IAM y administración > Cuentas de servicio** crea una, sin roles. En su pestaña **Claves**: **Agregar clave > Crear clave nueva > JSON**. Si la organización no deja crear claves, usa una cuenta personal de Gmail.
+3. En Google Calendar (computadora) crea un calendario para la clínica. En **Configurar y compartir**, compártelo con el correo de la cuenta de servicio y permiso para **hacer cambios y ver todos los detalles**. Copia el **ID del calendario** de la sección "Integrar el calendario".
+4. En Render pon `GOOGLE_CALENDARIO_ID` y, en `GOOGLE_CLAVE`, el contenido completo del .json. Al encender, el registro debe decir `[google] calendario conectado` y `/salud`, `"google":true`. Si no, el panel dice qué falta.
 
 ## Clave del panel y Excel
 
