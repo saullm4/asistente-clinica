@@ -6,6 +6,7 @@ import * as agenda from "./agenda.js";
 import * as wa from "./whatsapp.js";
 import * as recordatorios from "./recordatorios.js";
 import * as despierto from "./despierto.js";
+import * as calendario from "./calendario.js";
 import { responder, MODEL } from "./ia.js";
 import { crearDemo } from "./demo.js";
 import { crearLlamadas } from "./llamadas.js";
@@ -31,7 +32,7 @@ app.use(express.json({ limit: "1mb", verify: conCuerpo }));
 app.use(express.static(path.resolve("public")));
 
 app.get("/", (_req, res) => res.redirect("/panel.html"));
-app.get("/salud", (_req, res) => res.json({ ok: true, clinica: agenda.clinica.nombre, whatsapp: wa.configurado, modelo: MODEL, citas: db.permanente ? "permanentes" : "temporales" }));
+app.get("/salud", (_req, res) => res.json({ ok: true, clinica: agenda.clinica.nombre, whatsapp: wa.configurado, modelo: MODEL, citas: db.permanente ? "permanentes" : "temporales", google: calendario.estado()?.conectado ?? null }));
 
 // ---------- Demos públicas de automatsol365.com ----------
 app.use("/api/demo", crearDemo());
@@ -145,6 +146,7 @@ panel.get("/estado", async (_req, res) => {
     clinica: { nombre: agenda.clinica.nombre, asistente: agenda.clinica.asistente },
     whatsapp: wa.configurado,
     permanentes: db.permanente,
+    google: calendario.estado(),
     hoy,
     servicios: agenda.clinica.servicios.map((s) => ({ nombre: s.nombre, duracion: s.duracion, precio: s.precio })),
     citas: citas.map((c) => ({ ...c, cuando: `${agenda.fechaBonita(c.fecha)} · ${agenda.horaBonita(c.hora)}`, enBloqueo: bloqueada(c) })),
@@ -257,6 +259,7 @@ const servidor = app.listen(PORT, () => {
   if (!process.env.ANTHROPIC_API_KEY) console.warn("⚠️  Falta ANTHROPIC_API_KEY en .env");
   recordatorios.iniciar();
   despierto.iniciar();
+  calendario.iniciar(agenda);
   revisarTwilio();
   acomodarNumero();
 });

@@ -112,6 +112,7 @@ dialog label.marca{display:flex;align-items:center;gap:10px;font-size:16px}.marc
     <div id="reporte"></div>
   </div>
   <section class="alerta" id="sospechosas" hidden></section>
+  <p class="aviso duda" id="google" role="status" style="margin:0" hidden></p>
   <section class="kpis" id="kpis"></section>
   <div class="cols" id="ver-agenda">
     <section><div class="barra" style="margin-bottom:12px"><h2 style="margin:0">Agenda</h2><div class="acc"><button class="pri" id="nueva" hidden>Nueva cita</button><button id="bloquear" hidden>Bloquear horario</button><button data-excel>Descargar Excel</button></div></div><div id="citas"></div></section>
@@ -225,7 +226,8 @@ import { avisoMinutos, medidor, mesesAnteriores, nombreMes, pintarReporte } from
   function pintar(d) {
     $("entrada").hidden = true; $("app").hidden = false;
     $("titulo").textContent = d.clinica.nombre;
-    $("sub").textContent = `Asistente: ${d.clinica.asistente} · WhatsApp ${d.whatsapp ? "conectado" : "sin conectar (modo simulador)"}${d.permanentes ? "" : " · Citas de prueba: se borran al reiniciar"}`;
+    $("sub").textContent = `Asistente: ${d.clinica.asistente} · WhatsApp ${d.whatsapp ? "conectado" : "sin conectar (modo simulador)"}${d.google?.conectado ? " · Google Calendar conectado" : ""}${d.permanentes ? "" : " · Citas de prueba: se borran al reiniciar"}`;
+    $("google").hidden = !d.google?.problema; $("google").textContent = `Google Calendar no está conectado. ${d.google?.problema} Las citas se siguen guardando aquí.`;
     const activas = d.citas.filter((c) => c.estado === "confirmada");
     const futuras = activas.filter((c) => new Date(c.inicioUTC) > new Date());
     const deHoy = activas.filter((c) => c.fecha === d.hoy);
