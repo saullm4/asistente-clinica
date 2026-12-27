@@ -24,13 +24,15 @@ function textoRecordatorio(cita, minutos) {
 // El paciente no conoce el número del que llega: el texto dice qué clínica es, no lleva enlaces ni pide datos,
 // y da un teléfono al que se puede llamar. Tampoco dice el servicio, porque cualquiera lo lee en la pantalla bloqueada.
 const TELEFONO_CITAS = normalizarTelefono(process.env.TELEFONO_NUMERO).slice(-10).replace(/^(\d{2})(\d{4})(\d{4})$/, "$1 $2 $3") || agenda.clinica.telefono_humano;
-export function textoSMS(cita, { confirmacion = false } = {}) {
+export function textoSMS(cita, { confirmacion = false, cancelacion = false } = {}) {
   // La ñ se pierde en el SMS y "manana" se ve mal: se dice la fecha.
   const hoy = agenda.ahoraLocal().fecha;
   const dia = cita.fecha === hoy ? "hoy" : `el ${agenda.fechaBonita(cita.fecha)}`;
   const hora = agenda.horaBonita(cita.hora).replace("a. m.", "am").replace("p. m.", "pm");
   const nombre = sms.sinAcentos(cita.nombre).split(" ")[0].slice(0, 15);
-  return sms.sinAcentos(`${agenda.clinica.nombre.slice(0, 32).trim()}: ${nombre}, ${confirmacion ? "agendamos su cita para" : "su cita es"} ${dia} a las ${hora}. Para cambiarla llame al ${TELEFONO_CITAS}.`);
+  const clinica = agenda.clinica.nombre.slice(0, 32).trim();
+  if (cancelacion) return sms.sinAcentos(`${clinica}: ${nombre}, cancelamos su cita ${dia === "hoy" ? "de hoy" : dia.replace("el ", "del ")} a las ${hora}. Para agendar otra llame al ${TELEFONO_CITAS}.`);
+  return sms.sinAcentos(`${clinica}: ${nombre}, ${confirmacion ? "agendamos su cita para" : "su cita es"} ${dia} a las ${hora}. Para cambiarla llame al ${TELEFONO_CITAS}.`);
 }
 
 // WhatsApp solo deja escribir libremente a quien escribió en las últimas 24 h; a los demás, con plantilla aprobada.
@@ -78,7 +80,7 @@ export async function enviarRecordatorio(cita, minutos, { forzar = false } = {})
   }
 }
 
-// Al agendar o cambiar una cita por teléfono o en recepción, el paciente recibe los datos por SMS.
+// Al agendar o cambiar una cita por teléfono, en recepción o en Google Calendar, el paciente recibe los datos por SMS.
 // Quien agenda por WhatsApp ya los tiene en su chat.
 const MUY_JUNTOS_MS = 3 * 60 * 60 * 1000;
 export async function confirmar(folio) {
@@ -86,7 +88,7 @@ export async function confirmar(folio) {
   try {
     const cita = await db.buscarCita(folio);
     // Se aparta antes de enviar: si la misma petición llega dos veces, sale un solo SMS. Al cambiar la cita se vuelve a permitir.
-    if (!cita || !(await db.apartarRecordatorio(cita.id, "confirmacion"))) return;
+    if (!cita || cita.telefono.startsWith("sim-") || !(await db.apartarRecordatorio(cita.id, "confirmacion"))) return;
     const cuando = `${cita.nombre} · ${agenda.fechaBonita(cita.fecha)} ${agenda.horaBonita(cita.hora)}`;
     try {
       const { prueba } = await sms.enviar(cita.telefono, textoSMS(cita, { confirmacion: true }));
@@ -101,6 +103,22 @@ export async function confirmar(folio) {
     const faltan = new Date(cita.inicioUTC).getTime() - Date.now();
     for (const m of AVISOS) if (faltan <= m * 60000 + MUY_JUNTOS_MS) await db.marcarRecordatorio(cita.id, m, "omitido");
   } catch (e) { console.error("[confirmación]", e.message); }
+}
+
+// Cuando la clínica cancela (en el panel o en Google Calendar) el paciente no se entera por otro lado.
+// Si cancela él mismo, Sofía o el chat ya se lo confirmaron.
+export async function avisarCancelacion(folio) {
+  if (!sms.configurado) return;
+  try {
+    const cita = await db.buscarCita(folio);
+    if (!cita || cita.telefono.startsWith("sim-") || Date.parse(cita.inicioUTC) < Date.now()) return;
+    try {
+      const { prueba } = await sms.enviar(cita.telefono, textoSMS(cita, { cancelacion: true }));
+      await db.registrarEvento("aviso_cancelacion", `${cita.nombre} · ${agenda.fechaBonita(cita.fecha)} ${agenda.horaBonita(cita.hora)} (${prueba ? "SMS de prueba, no se mandó" : "SMS"})`);
+    } catch (e) {
+      await db.registrarEvento("error", `No se le avisó a ${cita.nombre} que se canceló su cita, conviene llamarle al ${cita.telefono}: ${e.message}`);
+    }
+  } catch (e) { console.error("[cancelación]", e.message); }
 }
 
 export async function revisar() {

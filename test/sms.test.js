@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { encenderGoogle } from "./google-falso.js";
 import { encender } from "./servidor.js";
 
 const manana = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
@@ -74,7 +75,8 @@ test("el SMS cabe en uno solo aun con nombre, fecha y clínica largos", async ()
   clinica.nombre = "Centro Odontológico Especializado San Francisco del Valle";
   const t = textoSMS({ nombre: "Maximilianoalejandro Ruiz", fecha: "2099-09-30", hora: "12:30" }, { confirmacion: true });
   assert.match(t, /miercoles 30 de septiembre a las 12:30 pm/);
-  assert.ok(t.length <= 160, `${t.length}`);
+  const c = textoSMS({ nombre: "Maximilianoalejandro Ruiz", fecha: "2099-09-30", hora: "12:30" }, { cancelacion: true });
+  assert.ok(t.length <= 160 && c.length <= 160, `${t.length} y ${c.length}`);
 });
 
 test("repetir la petición no manda otra confirmación, y cambiar la cita sí", async () => {
@@ -108,4 +110,45 @@ test("el recordatorio de mañana dice la fecha, porque la ñ no sale en el SMS",
   const { textoSMS } = await import("../src/recordatorios.js");
   const { ahoraLocal, sumarDias } = await import("../src/agenda.js");
   assert.match(textoSMS({ nombre: "María Ruiz", fecha: sumarDias(ahoraLocal().fecha, 1), hora: "10:00" }), /Maria, su cita es el \w+ \d+ de \w+ a las 10:00 am/);
+});
+
+async function esperar(cumple, que) {
+  for (let i = 0; i < 100; i++) { if (await cumple()) return; await new Promise((r) => setTimeout(r, 50)); }
+  assert.fail(`no pasó: ${que}`);
+}
+
+test("si la clínica cancela en el panel se le avisa al paciente; si cancela él por teléfono, no", async () => {
+  const m = await montar(BIEN);
+  const { fecha, folio } = m.cita.cita;
+  assert.equal((await m.s.pedir(`/api/panel/cita/${folio}/cancelar`, {}, { "x-clave": "panel" })).json.ok, true);
+  await esperar(() => m.pedidos.length === 1, "avisar la cancelación");
+  assert.match(m.pedidos[0].message, /Jose, cancelamos su cita del \w+ \d+ de \w+ a las .* Para agendar otra llame al/);
+  await m.s.pedir(`/api/panel/cita/${folio}/cancelar`, {}, { "x-clave": "panel" });
+  const { horarios } = await m.s.llamada("horarios", { servicio: "Limpieza dental", fecha });
+  const datos = { nombre: "Luis Gil", telefono: "5544445555" };
+  const otra = await m.s.llamada("agendar", { ...datos, servicio: "Limpieza dental", fecha, hora: horarios[0] });
+  await esperar(() => m.pedidos.length === 2, "confirmar la otra");
+  assert.equal((await m.s.llamada("cancelar", { ...datos, folio: otra.cita.folio })).ok, true);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(m.pedidos.length, 2);
+  await m.fin();
+});
+
+test("mover o borrar la cita en Google Calendar le avisa al paciente una sola vez", async () => {
+  const g = await encenderGoogle();
+  const m = await montar(BIEN, g.env);
+  const id = `cita${m.cita.cita.folio}`;
+  await esperar(() => g.eventos.get(id), "llegar a Google");
+  assert.match(g.eventos.get(id).description, /le llega un SMS/);
+  const mas = (x, min) => ({ ...x, dateTime: new Date(Date.parse(x.dateTime) + min * 60000).toISOString() });
+  const e = g.eventos.get(id);
+  g.cambiar(id, { start: mas(e.start, 60), end: mas(e.end, 60) });
+  await esperar(() => m.pedidos.length === 1, "confirmar el cambio");
+  assert.match(m.pedidos[0].message, /agendamos su cita para/);
+  g.cambiar(id, { status: "cancelled" });
+  await esperar(() => m.pedidos.length === 2, "avisar la cancelación");
+  assert.match(m.pedidos[1].message, /cancelamos su cita del/);
+  await new Promise((r) => setTimeout(r, 600));
+  assert.equal(m.pedidos.length, 2);
+  await m.fin(); g.apagar();
 });
