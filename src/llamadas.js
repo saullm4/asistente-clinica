@@ -6,6 +6,7 @@ import * as agenda from "./agenda.js";
 import * as db from "./db.js";
 import { digitosDictados, normalizarTelefono } from "./telefonos.js";
 import { puedeRecordarA } from "./recordatorios.js";
+import { puedeMandarA } from "./sms.js";
 
 // ElevenLabs: aquí solo vive la huella (SHA-256) de su clave; la clave completa está guardada como secreto allá.
 const HUELLA = process.env.LLAMADAS_CLAVE_SHA256 || agenda.clinica.llamadas_clave_sha256 || "";
@@ -112,7 +113,7 @@ async function agendarCita(b) {
     telefono, nombre, servicio: limpio(b.servicio, 80), fecha: limpio(b.fecha, 10), hora: hora24(b.hora),
     notas, piezas, canal: "llamada", llamadaId: limpio(b.llamada_id, 80) || null, llamadaDesde: numeroDeOrigen(b) || null,
   });
-  return r.ok ? { ok: true, cita: paraVoz(r.cita), telefono_guardado: telefono.slice(-10), recordatorio_por_whatsapp: puedeRecordarA(telefono) } : r;
+  return r.ok ? { ok: true, cita: paraVoz(r.cita), telefono_guardado: telefono.slice(-10), recordatorio_por_whatsapp: puedeRecordarA(telefono), recordatorio_por_sms: !puedeRecordarA(telefono) && puedeMandarA(telefono) } : r;
 }
 
 async function buscarCitas(b) {

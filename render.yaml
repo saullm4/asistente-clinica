@@ -31,6 +31,9 @@ services:
         value: v23.0
       - key: RECORDATORIOS_MINUTOS
         value: "1440,120"
+      # Recordatorios por SMS (ver README, "Recordatorios por SMS"). Sin clave no se manda ninguno.
+      - key: SMS_CLAVE
+        sync: false
       - key: PANEL_CLAVE
         generateValue: true
       # La crea Render sola; se copia como Bearer token a la herramienta de Cartesia (ver README, "Cartesia").

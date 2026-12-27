@@ -36,7 +36,8 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 | `src/ia.js` | Instrucciones y herramientas de la IA (Claude) |
 | `src/agenda.js` | Horarios disponibles, agendar, cancelar, reagendar |
 | `src/calendario.js` | Mantiene iguales la agenda y Google Calendar (`src/google.js` habla con Google) |
-| `src/recordatorios.js` | Revisa cada minuto y manda recordatorios |
+| `src/recordatorios.js` | Revisa cada 30 minutos, de 6:00 a 22:00, y manda recordatorios |
+| `src/sms.js` | Manda recordatorios por SMS con SMS Masivos |
 | `src/whatsapp.js` | Envío de mensajes por WhatsApp Cloud API |
 | `src/llamadas.js` | Lo que la asistente de voz puede hacer con la agenda durante una llamada |
 | `src/hotel.js` | Abre la llamada de prueba del hotel con Cartesia |
@@ -62,6 +63,18 @@ El WhatsApp usa `claude-haiku-5-5` con esfuerzo `low`. Para cambiarlo, pon otro 
 - En Render gratis el bot se visita solo cada 10 minutos para no dormirse. Eso gasta casi todas las 750 horas gratis del mes, que comparten los servicios web de la cuenta: si agregas otro web service gratis, pon `MANTENER_DESPIERTO=no` o pasa uno a plan de pago. Los sitios estáticos no cuentan.
 - Para escribirle a un paciente que no ha escrito en 24 h (recordatorios de citas agendadas hace días), Meta exige una plantilla aprobada: créala en WhatsApp Manager y pon su nombre en `WA_PLANTILLA_RECORDATORIO` (con 3 variables: nombre, servicio, fecha y hora).
 - Pon `WA_APP_SECRET` para verificar que los mensajes vienen de Meta, y cambia `PANEL_CLAVE`.
+
+## Recordatorios por SMS
+
+Quien agenda por teléfono casi nunca ha escrito por WhatsApp, y sin plantilla aprobada no se le puede escribir. A esos pacientes se les manda SMS con [SMS Masivos](https://www.smsmasivos.com.mx). También sale por SMS si WhatsApp rechaza el recordatorio.
+
+1. Crea la cuenta, compra saldo y pon la API key en Render como `SMS_CLAVE`. Con `SMS_PRUEBA=si` se ensaya sin mandar ni gastar.
+2. En una cita del panel, presiona **Enviar recordatorio** con tu propio celular. La bitácora dice `(SMS)`.
+
+- Cada recordatorio es un SMS. Con `RECORDATORIOS_MINUTOS=1440,120` son dos por cita; con `1440`, uno.
+- El texto no lleva enlaces ni el servicio, y da el teléfono de `TELEFONO_NUMERO` (o `telefono_humano`) para cambiar la cita.
+- "(SMS)" quiere decir que el proveedor lo aceptó; si llegó o no se ve en el panel de SMS Masivos.
+- El número de Twilio no sirve para esto: [en México](https://www.twilio.com/en-us/guidelines/mx/sms) solo permite códigos de verificación desde un número normal.
 
 ## Base de datos (citas permanentes)
 
