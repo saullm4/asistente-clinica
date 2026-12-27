@@ -25,11 +25,12 @@ function textoRecordatorio(cita, minutos) {
 // y da un teléfono al que se puede llamar. Tampoco dice el servicio, porque cualquiera lo lee en la pantalla bloqueada.
 const TELEFONO_CITAS = normalizarTelefono(process.env.TELEFONO_NUMERO).slice(-10).replace(/^(\d{2})(\d{4})(\d{4})$/, "$1 $2 $3") || agenda.clinica.telefono_humano;
 export function textoSMS(cita, { confirmacion = false } = {}) {
+  // La ñ se pierde en el SMS y "manana" se ve mal: se dice la fecha.
   const hoy = agenda.ahoraLocal().fecha;
-  const dia = cita.fecha === hoy ? "hoy" : cita.fecha === agenda.sumarDias(hoy, 1) ? "mañana" : `el ${agenda.fechaBonita(cita.fecha)}`;
+  const dia = cita.fecha === hoy ? "hoy" : `el ${agenda.fechaBonita(cita.fecha)}`;
   const hora = agenda.horaBonita(cita.hora).replace("a. m.", "am").replace("p. m.", "pm");
   const nombre = sms.sinAcentos(cita.nombre).split(" ")[0].slice(0, 15);
-  return sms.sinAcentos(`${agenda.clinica.nombre.slice(0, 36).trim()}: ${nombre}, su cita ${confirmacion ? "quedó para" : "es"} ${dia} a las ${hora}. Para cambiarla llame al ${TELEFONO_CITAS}.`);
+  return sms.sinAcentos(`${agenda.clinica.nombre.slice(0, 32).trim()}: ${nombre}, ${confirmacion ? "agendamos su cita para" : "su cita es"} ${dia} a las ${hora}. Para cambiarla llame al ${TELEFONO_CITAS}.`);
 }
 
 // WhatsApp solo deja escribir libremente a quien escribió en las últimas 24 h; a los demás, con plantilla aprobada.

@@ -32,7 +32,7 @@ const BIEN = [200, { success: true, code: "sms_11" }];
 test("manda un solo SMS claro, sin enlaces, sin acentos y sin decir el servicio", async () => {
   const m = await montar(BIEN);
   assert.equal(m.cita.confirmacion_por_sms, true);
-  assert.match(m.confirmacion.message, /^Clinica Dental Sonrisa Plena: Jose, su cita quedo para el \w+ \d+ de \w+ a las /);
+  assert.match(m.confirmacion.message, /^Clinica Dental Sonrisa Plena: Jose, agendamos su cita para el \w+ \d+ de \w+ a las /);
   assert.deepEqual(await m.recordar(), { ok: true, via: "SMS" });
   assert.equal(m.pedidos.length, 1);
   const { clave, numbers, country_code, message, sandbox } = m.pedidos[0];
@@ -88,7 +88,7 @@ test("repetir la petición no manda otra confirmación, y cambiar la cita sí", 
   assert.equal((await m.s.llamada("cambiar", { ...datos, folio, hora: horarios.at(-1) })).confirmacion_por_sms, true);
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(m.pedidos.length, 1);
-  assert.match(m.pedidos[0].message, /quedo para/);
+  assert.match(m.pedidos[0].message, /agendamos su cita para/);
   await m.fin();
 });
 
@@ -102,4 +102,10 @@ test("una cita para muy pronto recibe la confirmación y no otro recordatorio ig
   const c = (await m.s.panel()).citas.find((x) => x.nombre === "Ana Ruiz");
   assert.equal(c.recordatorios[1440], "omitido");
   await m.fin();
+});
+
+test("el recordatorio de mañana dice la fecha, porque la ñ no sale en el SMS", async () => {
+  const { textoSMS } = await import("../src/recordatorios.js");
+  const { ahoraLocal, sumarDias } = await import("../src/agenda.js");
+  assert.match(textoSMS({ nombre: "María Ruiz", fecha: sumarDias(ahoraLocal().fecha, 1), hora: "10:00" }), /Maria, su cita es el \w+ \d+ de \w+ a las 10:00 am/);
 });
