@@ -5,7 +5,7 @@ import express from "express";
 import * as agenda from "./agenda.js";
 import * as db from "./db.js";
 import { digitosDictados, normalizarTelefono } from "./telefonos.js";
-import { confirmar, puedeRecordarA } from "./recordatorios.js";
+import { avisarCancelacion, confirmar, puedeRecordarA } from "./recordatorios.js";
 import { puedeMandarA } from "./sms.js";
 
 // ElevenLabs: aquí solo vive la huella (SHA-256) de su clave; la clave completa está guardada como secreto allá.
@@ -131,7 +131,10 @@ const conCita = (accion) => async (b) => {
 const cancelarActiva = conCita((c) => agenda.cancelar({ telefono: c.telefono, id: c.id }));
 async function cancelarCita(b) {
   const r = await cancelarActiva(b);
-  if (r.ok) return r;
+  if (r.ok) {
+    avisarCancelacion(r.cancelada.folio); // sin esperar: el paciente sigue en la línea
+    return r;
+  }
   // Si la petición se repite, o ya la había cancelado antes, no se le dice que no existe.
   const c = await db.buscarCita(soloFolio(b.folio));
   const suya = c?.estado === "cancelada" && (mismoNombre(limpio(b.nombre, 80), c.nombre) || (normalizarTelefono(b.quien_llama) && normalizarTelefono(b.quien_llama) === normalizarTelefono(c.telefono)));
