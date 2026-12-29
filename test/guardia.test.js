@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Guardia, esNota, pedazos } from "../src/guardia.js";
+import { Guardia, esNota } from "../src/guardia.js";
 
 // Lo que de verdad dijo en la llamada del 29 de diciembre.
 const BUENO = "Para mañana, miércoles treinta de diciembre, tengo lugar a las cinco y media de la tarde, a las seis o a las seis y media. Le diría que a las seis.";
@@ -30,39 +30,22 @@ No puedo ayudarle con eso. Que tenga buen día.
 Muy bien, Saúl. Que tenga buen día, y que le vaya bien en estas fiestas.`.split(/\n|(?<=[.!?]) /)) assert.ok(!esNota(t), t);
 });
 
-// Voz de mentira: suena `ritmo` letras por segundo, con una pausa de 0.3 s entre frases. Regresa qué letras se oyeron.
-function hablar(texto, ritmo, g = new Guardia(), { adelanto = Infinity } = {}) {
+// Palabra por palabra, como lo manda Cartesia. Regresa lo que se oyó.
+function hablar(texto, g = new Guardia()) {
   g.empieza();
-  let llego = 0, oido = "";
-  const manda = (hasta) => { hasta = Math.min(texto.length, hasta); if (hasta > llego) g.texto(texto.slice(llego, hasta)); llego = Math.max(llego, hasta); };
-  manda(adelanto);
-  let debe = 0;
-  for (let i = 0; i < texto.length; i++) {
-    manda(i + adelanto);
-    debe += (/\d/.test(texto[i]) ? 5 : 1) / ritmo;
-    let si = true;
-    for (; debe >= 0.02; debe -= 0.02) si = g.suena(true);
-    if (si) oido += texto[i];
-    if (/[.?!]\s/.test(texto.slice(i, i + 2))) for (let k = 0; k < 15; k++) g.suena(false);
-  }
-  return oido;
+  let oido = "", avisos = 0;
+  for (const [p] of texto.matchAll(/\s*\S+/g)) { if (g.texto(p)) avisos++; if (!g.callada) oido += p; }
+  return { oido, avisos };
 }
 
-test("calla la nota y deja lo demás, aunque hable más rápido o más lento", () => {
-  for (const ritmo of [17, 18.3, 20]) for (const adelanto of [Infinity, 60]) {
-    const oido = hablar(`${BUENO}\n\n${NOTA}\n\n${DESPUES}`, ritmo, undefined, { adelanto });
-    assert.ok(!/Wait|available|Let me|options/.test(oido), `${ritmo}: ${oido}`);
-    assert.match(oido, /cinco y media de la tarde, a las seis o a las seis y media/);
-    assert.match(oido, /a las seis\. ¿Cuál le acomoda\?$/);
-  }
+test("calla la nota y deja lo demás", () => {
+  const { oido, avisos } = hablar(`${BUENO}\n\n${NOTA}\n\n${DESPUES}`);
+  assert.equal(oido, BUENO + DESPUES.replace("Para", "")); // la primera palabra después de la nota todavía no se distingue
+  assert.equal(avisos, 1);
 });
 
-test("sin notas suena todo, también después de una que se calló", () => {
+test("sin notas suena todo, también en la respuesta que sigue a una nota", () => {
   const g = new Guardia();
-  assert.equal(hablar(BUENO, 18, g), BUENO);
-  hablar(NOTA, 18, g);
-  g.callar();
-  assert.equal(hablar(DESPUES, 18, g), DESPUES);
-  assert.equal(hablar(BUENO, 18, g), BUENO);
-  assert.deepEqual(pedazos(BUENO), []);
+  assert.equal(hablar(NOTA, g).oido, "");
+  for (const t of [DESPUES, BUENO, "Sí."]) assert.equal(hablar(t, g).oido, t);
 });
