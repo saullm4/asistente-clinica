@@ -43,6 +43,7 @@ La guía completa paso a paso está en el documento que acompaña este proyecto.
 | `src/hotel.js` | Abre la llamada de prueba del hotel con Cartesia |
 | `src/telefono.js` | Puente entre Twilio y Cartesia: quita el eco en altavoz |
 | `src/eco.js` | Distingue el eco de la asistente de la voz de quien la interrumpe |
+| `src/guardia.js` | Calla lo que la asistente se dice a sí misma en inglés, antes de que le suene al paciente |
 | `src/corte.js` | Corta a los 6 minutos las llamadas por teléfono |
 | `src/registro.js` | Guarda cada llamada al colgar y calcula el reporte del mes |
 | `src/acceso.js` | Revisa la clave del panel y frena a quien prueba muchas |

@@ -40,7 +40,7 @@ export function aUTC(fecha, hora) {
   return new Date(supuesto - desfase);
 }
 
-const aMin = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
+export const enMinutos = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
 const aHora = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 function diaSemana(fecha) {
   const [y, m, d] = fecha.split("-").map(Number);
@@ -60,6 +60,14 @@ export function horaBonita(hora) {
   const sufijo = h < 12 ? "a. m." : "p. m.";
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${String(m).padStart(2, "0")} ${sufijo}`;
+}
+const HORAS = ["doce", "una", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once"];
+const MINUTOS = { "00": "", 15: " y cuarto", 30: " y media", 45: " cuarenta y cinco" };
+// Como se dice en voz alta: "a las cinco y media de la tarde".
+export function horaHablada(hora) {
+  const [hh, m] = hora.split(":"), h = Number(hh);
+  const parte = h < 12 ? "de la mañana" : h === 12 ? "del día" : h < 19 ? "de la tarde" : "de la noche";
+  return `a la${h % 12 === 1 ? "" : "s"} ${HORAS[h % 12]}${MINUTOS[m] ?? ` ${Number(m)}`} ${parte}`;
 }
 
 // ¿Había alguien en la clínica a esa hora? Sirve para contar las llamadas que nadie más habría contestado.
@@ -97,7 +105,7 @@ export function esFecha(f) {
 }
 const esHora = (h) => /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
 function ocupa(cita) {
-  const ini = aMin(cita.hora);
+  const ini = enMinutos(cita.hora);
   return [ini, ini + cita.duracion];
 }
 
@@ -107,7 +115,7 @@ async function bloqueosDe(fecha, { fresco, ignorarCitaId } = {}) {
   const [cierres, enGoogle] = await Promise.all([db.cierresEntre(...dia), calendario.ocupadosEntre(...dia, { fresco })]);
   return [...cierres, ...enGoogle.filter((x) => !x.folio || x.folio !== ignorarCitaId)].map((x) => {
     const a = partes(new Date(x.inicio)), b = partes(new Date(x.fin));
-    return { ...x, tramo: [a.fecha < fecha ? 0 : aMin(a.hora), b.fecha > fecha ? 1440 : aMin(b.hora)] };
+    return { ...x, tramo: [a.fecha < fecha ? 0 : enMinutos(a.hora), b.fecha > fecha ? 1440 : enMinutos(b.hora)] };
   });
 }
 
@@ -123,11 +131,11 @@ export async function horariosDisponibles(fecha, servicioNombre, { ignorarCitaId
   if (!rango) return { fecha, horarios: [], motivo: `La clínica no abre los ${DIAS_BONITOS[diaSemana(fecha)]}.` };
 
   const paso = clinica.intervalo_minutos || 30;
-  const [abre, cierra] = rango.map(aMin);
-  const comida = clinica.comida ? clinica.comida.map(aMin) : null;
+  const [abre, cierra] = rango.map(enMinutos);
+  const comida = clinica.comida ? clinica.comida.map(enMinutos) : null;
   const [citas, bloqueos] = await Promise.all([db.citasDeFecha(fecha), bloqueosDe(fecha, { fresco, ignorarCitaId })]);
   const ocupadas = [...citas.filter((c) => c.id !== ignorarCitaId).map(ocupa), ...bloqueos.map((x) => x.tramo)];
-  const minimo = fecha === hoy.fecha ? aMin(hoy.hora) + (recepcion ? 0 : 60) : -1; // hoy: al menos 1 h de anticipación, salvo en recepción
+  const minimo = fecha === hoy.fecha ? enMinutos(hoy.hora) + (recepcion ? 0 : 60) : -1; // hoy: al menos 1 h de anticipación, salvo en recepción
 
   const horarios = [];
   for (let t = abre; t + servicio.duracion <= cierra; t += paso) {
@@ -171,7 +179,7 @@ async function impedimento(fecha, hora, servicio, { recepcion = null, ignorarCit
   const hoy = ahoraLocal().fecha;
   if (fecha < hoy) return { error: "Esa fecha ya pasó." };
   if (fecha > sumarDias(hoy, 366)) return { error: "Esa fecha está a más de un año. Revisa el año." };
-  const ini = aMin(hora), fin = ini + servicio.duracion;
+  const ini = enMinutos(hora), fin = ini + servicio.duracion;
   if (fin > 1440) return { error: "La cita terminaría después de la medianoche." };
   const [citas, bloqueos] = await Promise.all([db.citasDeFecha(fecha), bloqueosDe(fecha, { fresco: true, ignorarCitaId })]);
   const otra = citas.find((c) => c.id !== ignorarCitaId && ini < ocupa(c)[1] && fin > ocupa(c)[0]);
@@ -181,8 +189,8 @@ async function impedimento(fecha, hora, servicio, { recepcion = null, ignorarCit
   if (bloqueo) return { aviso: `Ese horario está ${bloqueo.google ? "ocupado en Google Calendar" : "bloqueado"}${bloqueo.motivo ? ` (${bloqueo.motivo})` : ""}.` };
   const rango = (clinica.dias_cerrados || []).includes(fecha) ? null : clinica.horario[DIAS[diaSemana(fecha)]];
   if (!rango) return { aviso: "La clínica no abre ese día." };
-  if (ini < aMin(rango[0]) || fin > aMin(rango[1])) return { aviso: "Queda fuera del horario de la clínica." };
-  if (clinica.comida && ini < aMin(clinica.comida[1]) && fin > aMin(clinica.comida[0])) return { aviso: "Se cruza con la hora de comida." };
+  if (ini < enMinutos(rango[0]) || fin > enMinutos(rango[1])) return { aviso: "Queda fuera del horario de la clínica." };
+  if (clinica.comida && ini < enMinutos(clinica.comida[1]) && fin > enMinutos(clinica.comida[0])) return { aviso: "Se cruza con la hora de comida." };
   return null;
 }
 

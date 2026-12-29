@@ -110,6 +110,26 @@ test("en altavoz la asistente no se escucha a sí misma y sí oye al paciente", 
   await m.fin();
 });
 
+test("una nota en inglés no le suena al paciente, y lo demás sí", async () => {
+  const m = await montar(), boleto = (await m.tel("/api/telefono")).match(/value="([^"]+)"/)[1], t = telefono(m.s.url, boleto);
+  await espera(200);
+  let sonaron = 0;
+  t.ws.on("message", (x) => { const e = JSON.parse(x); if (e.event === "media") sonaron += Buffer.from(e.media.payload, "base64").length / 160; });
+  const di = (texto, n) => { for (const e of [{ type: "turn_started", turn: 1, role: "assistant" }, { type: "turn_output_text_delta", turn: 1, role: "assistant", text: texto }]) m.sofia().send(JSON.stringify(e)); decir(m.sofia(), n); };
+  di("Tengo lugar a las cinco y media. ", 90);
+  await espera(100);
+  assert.equal(sonaron, 90);
+  di("Wait, the other slot is not available. Let me fix that.", 150);
+  await espera(100);
+  assert.ok(sonaron < 95, `sonaron ${sonaron}`);
+  m.sofia().send(JSON.stringify({ type: "audio_output_clear" }));
+  di("¿Cuál le acomoda?", 40);
+  await espera(100);
+  assert.ok(sonaron >= 130 && sonaron < 135);
+  t.ws.close();
+  await m.fin();
+});
+
 test("si Cartesia o la configuración fallan, contesta por la conexión de respaldo", async () => {
   const m = await montar({ cartesiaFalla: true });
   assert.match(await m.tel("/api/telefono"), /<Redirect method="POST">https:\/\/respaldo\.ejemplo\/llamada\?a=1&#38;b=2</);

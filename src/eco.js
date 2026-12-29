@@ -6,6 +6,7 @@ export const SILENCIO = Buffer.alloc(TROZO, 0xff);
 const UMBRAL = -13; // dB respecto a lo más fuerte que ella sonó hace poco; de ahí para arriba es quien llama
 const TOPE = -8; // el umbral sube hasta aquí en teléfonos con mucho eco
 const COLA = 60; // trozos (1.2 s) en que todavía puede llegar su eco
+const REBOTE = 20; // trozos (0.4 s) de cola en que su eco todavía llega fuerte; después suele ser quien ya le está contestando
 const SALUDO = 150; // trozos del saludo, que no se interrumpe: sirven para medir el eco de ese teléfono
 const ACOMODO = 75; // al inicio el teléfono todavía no ajusta su propio eco: eso no se mide
 const VENTANA = 10, BASTAN = 5; // trozos fuertes, de los últimos, para abrir
@@ -20,8 +21,11 @@ const LINEAL = Float64Array.from({ length: 256 }, (_, b) => {
 });
 const nivel = (trozo) => { let s = 0; for (const b of trozo) s += LINEAL[b] ** 2; return 10 * Math.log10(s / trozo.length + 1); };
 
+export const conVoz = (trozo) => nivel(trozo) > VOZ;
+
 export class FiltroEco {
   umbral = UMBRAL;
+  #base = UMBRAL; // el umbral que pide este teléfono, sin lo que suben las interrupciones
   abierto = false;
   #ahora = 0; // trozos recibidos de la línea: es el reloj de todo
   #cola = []; // lo que falta por sonar
@@ -56,12 +60,18 @@ export class FiltroEco {
     if (this.#sonado > ACOMODO && this.#sonado <= SALUDO && llega > VOZ) this.#saludo.push(diferencia);
     if (this.#sonado === SALUDO && this.#saludo.length > 10) {
       const alto = this.#saludo.sort((a, b) => a - b)[Math.floor(this.#saludo.length * 0.95)];
-      this.umbral = Math.min(TOPE, Math.max(UMBRAL, alto + 3));
+      this.umbral = this.#base = Math.min(TOPE, Math.max(UMBRAL, alto + 3));
       this.#saludo = [];
     }
 
-    if (this.#ahora - this.#ultimaVoz > COLA) { this.#cerrar(); return [trozo]; } // ella ya no suena: se oye todo
-    const fuerte = llega > VOZ && diferencia > this.umbral && this.#sonado > SALUDO;
+    const callada = this.#ahora - this.#ultimaVoz;
+    if (callada > COLA) { // ella ya no suena: se oye todo, también lo que se empezó a decir justo antes
+      const guardado = callada === COLA + 1 && !this.abierto && this.#sonado > SALUDO && this.#previos.some((t) => nivel(t) > VOZ);
+      this.#cerrar();
+      return guardado ? this.#recuperar() : [trozo];
+    }
+    const contesta = callada > REBOTE;
+    const fuerte = llega > VOZ && diferencia > (contesta ? this.#base - 3 : this.umbral) && this.#sonado > SALUDO;
     if (this.abierto) {
       this.#sinVoz = fuerte ? 0 : this.#sinVoz + 1;
       if (this.#sinVoz < CALLADO) return [trozo];
@@ -70,16 +80,18 @@ export class FiltroEco {
       this.#fuertes.push(fuerte);
       if (this.#fuertes.length > VENTANA) this.#fuertes.shift();
       if (this.#fuertes.filter(Boolean).length >= BASTAN) {
-        if (this.#ahora - this.#ultimaVez < SEGUIDAS) this.umbral = Math.min(TOPE, this.umbral + 3);
-        this.#ultimaVez = this.#ahora;
+        if (!contesta) { // contestar pronto no es señal de eco
+          if (this.#ahora - this.#ultimaVez < SEGUIDAS) this.umbral = Math.min(TOPE, this.umbral + 3);
+          this.#ultimaVez = this.#ahora;
+        }
         this.abierto = true;
-        // Lo guardado se manda de golpe; ese tiempo se recupera después mandando menos silencio.
-        this.#deuda += this.#previos.length - 1;
-        return [...this.#previos];
+        return this.#recuperar();
       }
     }
     if (this.#deuda > 0) { this.#deuda--; return []; }
     return [SILENCIO];
   }
+  // Lo guardado se manda de golpe; ese tiempo se recupera después mandando menos silencio.
+  #recuperar() { this.#deuda += this.#previos.length - 1; return [...this.#previos]; }
   #cerrar() { this.abierto = false; this.#sinVoz = 0; this.#fuertes = []; }
 }
