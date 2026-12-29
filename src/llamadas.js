@@ -69,15 +69,35 @@ const soloFolio = (v) => String(v ?? "").replace(/\D/g, "");
 const NO_ENCONTRADA = { error: "No encontré una cita con esos datos. Pide el nombre completo con que se hizo y el folio o el celular, y busca otra vez. Si tampoco aparece, deja un recado que diga qué cita quiere cancelar o cambiar." };
 const paraVoz = (c) => ({ ...c, folio_para_dictar: c.folio.split("").join(" ") });
 
+// Las horas que conviene ofrecer, ya escritas como se dicen. Si la IA las escoge y las traduce de una lista en 24 horas,
+// a veces se equivoca y se corrige en voz alta. prefiere: "HH:MM", mañana, mediodía, tarde o noche.
+const PARTES = { manana: ["00:00", "11:59"], mediodia: ["12:00", "14:00"], tarde: ["12:00", "23:59"], noche: ["18:00", "23:59"] };
+function queOfrecer(horarios, prefiere) {
+  const pide = agenda.normalizar(limpio(prefiere, 20)), hora = /^\d{1,2}:\d\d$/.test(pide) ? hora24(pide) : "";
+  const [de, a] = hora ? [hora, hora] : PARTES[pide] || ["00:00", "23:59"];
+  const lejos = (h) => Math.max(0, agenda.enMinutos(de) - agenda.enMinutos(h), agenda.enMinutos(h) - agenda.enMinutos(a));
+  const dentro = horarios.filter((h) => !lejos(h));
+  const elegidas = dentro.length > 3 ? [dentro[0], dentro[dentro.length >> 1], dentro.at(-1)] : [...horarios].sort((x, y) => lejos(x) - lejos(y)).slice(0, 3);
+  // Con una hora exacta libre basta con esa: las otras solo distraen.
+  const horas = hora && dentro.length ? dentro : elegidas.sort();
+  const dichas = horas.map(agenda.horaHablada);
+  return {
+    hay_lo_que_pidio: hora || PARTES[pide] ? dentro.length > 0 : undefined,
+    ofrece: dichas.length > 1 ? `${dichas.slice(0, -1).join(", ")} o ${dichas.at(-1)}` : dichas[0],
+    horas_ofrecidas: horas,
+  };
+}
+
 async function consultarHorarios(b) {
   const servicio = agenda.buscarServicio(limpio(b.servicio, 80));
   if (!servicio) return { error: `Falta saber el servicio. Opciones: ${agenda.clinica.servicios.map((s) => s.nombre).join(", ")}` };
   const fecha = limpio(b.fecha, 10);
   const r = await agenda.horariosDisponibles(fecha, servicio.nombre);
-  if (r.error || r.horarios.length) return r;
+  if (r.error) return r;
+  if (r.horarios.length) return { ...queOfrecer(r.horarios, b.prefiere), ...r };
   const hoy = agenda.ahoraLocal().fecha;
   const otro = await agenda.siguienteDiaConLugar(fecha < hoy ? agenda.sumarDias(hoy, -1) : fecha, servicio.nombre);
-  return { ...r, siguiente_dia_con_lugar: otro ? { fecha: otro.fecha, dia: otro.dia, horarios: otro.horarios } : null };
+  return { ...r, siguiente_dia_con_lugar: otro ? { fecha: otro.fecha, dia: otro.dia, ...queOfrecer(otro.horarios, b.prefiere), horarios: otro.horarios } : null };
 }
 
 const numeroDeOrigen = (b) => normalizarTelefono(b.quien_llama) || normalizarTelefono(b.llama_desde);

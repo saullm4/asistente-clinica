@@ -126,6 +126,18 @@ for (const [nombre, env] of [["archivo", {}], ["PostgreSQL", { DATABASE_URL: BAS
       assert.equal((await con({ telefono: "", llama_desde: "+525578901690" })).telefono_guardado, "5578901690");
     });
 
+    test("la agenda entrega las horas ya listas para decir, cerca de lo que se pide", async () => {
+      let dia; // uno completo y sin las citas de estas pruebas
+      for (let i = 14; i < 29 && !dia; i++) if ((await s.llamada("horarios", { servicio: "Limpieza dental", fecha: manana(i) })).horarios.length >= 14) dia = manana(i);
+      const pide = (prefiere) => s.llamada("horarios", { servicio: "Limpieza dental", fecha: dia, prefiere });
+      const [toda, noche, temprano, exacta, comida] = await Promise.all([undefined, "noche", "Mañana", "10:30", "14:00"].map(pide));
+      assert.equal(toda.horas_ofrecidas.length, 3);
+      assert.match(temprano.ofrece, /^a las nueve de la mañana, a las .* de la mañana o a las .* de la mañana$/);
+      assert.deepEqual([exacta.hay_lo_que_pidio, exacta.ofrece, exacta.horas_ofrecidas], [true, "a las diez y media de la mañana", ["10:30"]]);
+      assert.equal(comida.hay_lo_que_pidio, false);
+      for (const r of [toda, noche, temprano, exacta, comida]) assert.ok(r.horas_ofrecidas.every((h) => r.horarios.includes(h)));
+    });
+
     test("el precio y el total salen de la agenda", async () => {
       const h = await s.llamada("horarios", { servicio: "Resina (empaste)", fecha });
       assert.equal(h.precio, 950);

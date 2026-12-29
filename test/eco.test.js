@@ -39,6 +39,19 @@ test("cuando ella no habla se oye todo, también lo que se dice bajito", () => {
   assert.ok(pasar(f, 20, ECO).every((x) => x === ECO));
 });
 
+test("quien contesta rápido se oye completo, aunque hable bajito y sin que el filtro se ponga más exigente", () => {
+  for (const callada of [25, 35, 45, 55]) {
+    const { f } = conSaludo(), bajito = Buffer.alloc(160, 0xb6); // unos 14 dB más bajo que ella
+    for (let k = 0; k < 4; k++) {
+      pasar(f, 50, SILENCIO, ELLA);
+      pasar(f, callada, SILENCIO);
+      const r = [...pasar(f, 20, bajito), ...pasar(f, 80, SILENCIO)];
+      assert.equal(r.filter((x) => x === bajito).length, 20, `a los ${callada * 20} ms`);
+    }
+    assert.equal(f.umbral, -13);
+  }
+});
+
 test("si el teléfono regresa mucho eco desde el saludo, se vuelve más exigente", () => {
   const { f } = conSaludo(Buffer.alloc(160, 0xa9)); // unos 9 dB más bajo
   assert.ok(f.umbral > -13);
