@@ -104,18 +104,28 @@ export function conectarAudio(servidor) {
 
 const ABRIR = JSON.stringify({ type: "session_create", audio: { input_format: "mulaw_8000", output_delivery: "speaking_pace", continuous_input: true } });
 
-// Al encender: comprueba que la asistente contesta por el puente (cuelga al oír el saludo) y acomoda el número en Twilio.
+// Al encender: comprueba que la asistente contesta por el puente (cuelga al terminar el saludo) y acomoda el número en Twilio.
 function probarSaludo(url) {
   return new Promise((bien, mal) => {
     const ws = new WebSocket(url);
-    let letras = 0;
-    const fin = (error) => { clearTimeout(reloj); ws.removeAllListeners("close"); ws.close(1000); if (error) mal(new Error(error)); else bien(); };
+    let son = 0, quieto = 0, cierre = null; // segundos de audio recibidos
+    const medida = [];
+    const fin = (error) => { clearTimeout(reloj); clearTimeout(cierre); if (medida.length) console.log(`[telefono] texto y voz: ${medida.join(" ")}`); ws.removeAllListeners("close"); ws.close(1000); if (error) mal(new Error(error)); else bien(); };
     const reloj = setTimeout(() => fin("no se oyó el saludo en 15 segundos"), 15000);
     ws.on("open", () => ws.send(ABRIR));
     ws.on("message", (crudo) => {
       const e = JSON.parse(crudo);
-      if (e.type === "turn_output_text_delta") letras += e.text?.length || 0;
-      if (e.type === "audio_output") { console.log(`[telefono] antes del audio llegaron ${letras} letras de texto`); fin(); }
+      // El saludo tiene dos frases: se compara cuándo llega el texto de la segunda y cuándo empieza a sonar.
+      if (e.type === "turn_output_text_delta") medida.push(`${son.toFixed(2)}${JSON.stringify(e.text)}`);
+      if (e.type === "audio_output") {
+        if (!cierre) { clearTimeout(reloj); cierre = setTimeout(fin, 6500).unref(); bien(); }
+        const b = Buffer.from(e.audio, "base64");
+        for (let i = 0; i + TROZO <= b.length; i += TROZO) {
+          son += 0.02;
+          if (!conVoz(b.subarray(i, i + TROZO))) quieto++;
+          else { if (quieto >= 8) medida.push(`${son.toFixed(2)}(voz tras pausa)`); quieto = 0; }
+        }
+      }
       if (e.type === "error") fin(`${e.code || ""} ${e.message || ""}`);
     });
     ws.on("error", (e) => fin(e.message));
@@ -153,7 +163,6 @@ export async function acomodarNumero() {
 function atender(twilio) {
   let cartesia = null, stream = "", lista = false, boleto = null;
   const filtro = new FiltroEco(), guardia = new Guardia();
-  let avisada = false, sobra = Buffer.alloc(0);
   const sinBoleto = setTimeout(() => twilio.close(), 10000);
 
   const aTwilio = (m) => { if (twilio.readyState === WebSocket.OPEN) twilio.send(JSON.stringify({ ...m, streamSid: stream })); };
@@ -171,22 +180,14 @@ function atender(twilio) {
         console.log(`[telefono] ${boleto.sid} contestada`);
       } else if (e.type === "turn_started" && e.role === "assistant") {
         guardia.empieza();
-        avisada = false;
       } else if (e.type === "turn_output_text_delta" && e.text) {
-        if (guardia.texto(e.text) && !avisada) { avisada = true; console.log(`[guardia] ${boleto.sid} la asistente escribió una nota para ella: no debe sonar`); }
+        if (guardia.texto(e.text)) console.log(`[guardia] ${boleto.sid} se calló una nota que la asistente se dijo a sí misma`);
       } else if (e.type === "audio_output" && e.audio) {
-        // En trozos de 20 ms: así se calla justo la nota y no la frase de al lado.
-        sobra = Buffer.concat([sobra, Buffer.from(e.audio, "base64")]);
-        const suenan = [];
-        for (; sobra.length >= TROZO; sobra = sobra.subarray(TROZO)) if (guardia.suena(conVoz(sobra.subarray(0, TROZO)))) suenan.push(sobra.subarray(0, TROZO));
-        if (!suenan.length) return;
-        const audio = Buffer.concat(suenan);
-        filtro.hablo(audio);
-        aTwilio({ event: "media", media: { payload: audio.toString("base64") } });
+        if (guardia.callada) return;
+        filtro.hablo(Buffer.from(e.audio, "base64"));
+        aTwilio({ event: "media", media: { payload: e.audio } });
       } else if (e.type === "audio_output_clear") {
         filtro.callar();
-        guardia.callar();
-        sobra = Buffer.alloc(0);
         aTwilio({ event: "clear" });
       } else if (e.type === "error") console.error(`[telefono] ${boleto.sid}: ${e.code || ""} ${e.message || ""}`);
     });
